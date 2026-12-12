@@ -25,6 +25,7 @@ CLAUDE.md の指示は助言的だが、Hooks は**決定論的**であり確実
 | `SessionStart` | セッション開始/再開 | No | `startup`, `resume`, `clear`, `compact`, `fork`（v2.1.214: フォーク開始時は `resume` ではなく `fork` を報告。`fork` の対象は `--fork-session`＋`--resume` / `--continue`、`/fork`、`/branch` に加え、**会話のバックグラウンド移行（`←` / `/background`）も含む**〈2026-10 ドキュメント改訂で明文化〉） |
 | `UserPromptSubmit` | プロンプト送信後、処理前。**ユーザー入力以外でも発火**（2026-10 ドキュメント改訂で明文化）: スケジュールタスクの発火（`/loop` イテレーション含む）、バックグラウンドサブエージェントの起動元への報告、クロスセッションメッセージ受信、**[Code Mode](https://code.claude.com/docs/en/code-mode.md) セッションでの Claude のコード出力**（command / http / mcp_tool フックのみ。コードがバックグラウンド実行可能な場合。2026-11-15 巡回で反映。**v2.1.328 より前のみ** — 以後は UserPromptSubmit がスクリプト出力に走らず、出力のリダクションは PostToolUse の `updatedToolOutput` で行う〔2026-11-21 巡回で反映〕）。**v2.1.299 からスキル / カスタムスラッシュコマンドの展開前に実行**され、プロンプトをブロックすると埋め込みシェルコマンドも止まる（スキル自身の frontmatter `UserPromptSubmit` フックは起動プロンプトの次のプロンプトから発火） | Yes | - |
 | `UserPromptExpansion` | ユーザーが打ったコマンドがプロンプトへ展開される時（Claude に届く前） | Yes | `command_name`（スキル名 / コマンド名）。matcher 省略で全 prompt 型コマンドに発火 |
+| `PreSkillShellCommand` | **スキル / カスタムスラッシュコマンドのインライン shell コマンドがロード時に展開される直前**（v2.1.332+。2026-12-13 巡回で反映）。コマンドごとに発火し、拒否するとそのスキル / コマンドのロードが止まる。`UserPromptSubmit` がプロンプト全体をブロックするのに対し、**個別の shell コマンド単位で許否を判断できる**のが差分。**注意: v2.1.331 以前の Claude Code は本イベントを知らないため、設定ファイルに書くと起動時にダイアログが出る** — 全端末を v2.1.332 以降へ更新してから導入すること | Yes | コマンド名（スキル名 / コマンド名） |
 | `PreToolUse` | ツール実行前 | Yes | **`EndConversation` 以外の全ツール名**（`Bash` / `PowerShell` / `Edit` / `Write` / `Read` / `Glob` / `Grep` / `Agent` / `Workflow` / `WebFetch` / `WebSearch` / `AskUserQuestion` / `ExitPlanMode` 等の組み込みツールと MCP ツール名） |
 | `PermissionRequest` | ツール使用の権限ダイアログ表示時 | Yes | ツール名 |
 | `PostToolUse` | ツール成功後（`EndConversation` の呼び出しは PreToolUse 同様スキップ）。**メイン会話では managed settings 由来の PostToolUse フックは一部の失敗した呼び出し後にも実行される**ため、managed フックは両方を扱えるよう書く。失敗呼び出しの `tool_response` は文字列のエラーテキスト（2026-11-22 巡回で反映） | No | ツール名 |
@@ -54,6 +55,7 @@ CLAUDE.md の指示は助言的だが、Hooks は**決定論的**であり確実
 | `InstructionsLoaded` | CLAUDE.md/rules読み込み時 | No | `session_start`, `nested_traversal`, `path_glob_match`, `include`, `compact` |
 | `CwdChanged` | **メイン会話のシェルコマンド**がワーキングディレクトリを変更したとき | No | matcher非サポート（毎回発火）。`CLAUDE_ENV_FILE` に書いた変数は**次の CwdChanged イベントでクリアされる**（FileChanged で書いた変数も同様。2026-09-13 リファレンス改訂で明文化） |
 | `DirectoryAdded` | `/add-dir` または SDK `register_repo_root` でセッション途中に作業ディレクトリが登録された後。`--add-dir` 起動フラグ・`/permissions` Workspace タブからの追加・既存作業ディレクトリ内の追加では発火しない。追加完了後にバックグラウンドで実行（追加はフックを待たない。ブロック不可） | No | `slash_command`（`/add-dir`）, `register_repo_root`（SDK control request）（matcher は 2026-11-05 巡回で反映。v2.1.219〜） |
+| `Interrupt` | **ターンが中断されたとき**（v2.1.335+。2026-12-13 巡回で反映）。入力に **人 / 他セッション / システムのどれが停止させたか**が含まれる。`Stop` は「ユーザー割り込みによる停止では発火しない」ため、**割り込みを捕まえたい場合は本イベントを使う**（割り込み時のクリーンアップ・ログ記録・作業中状態の保存に有用） | No | - |
 | `FileChanged` | 監視対象ファイルのディスク変更時 | No | ファイル名（basename）例: `.envrc`, `.env` |
 | `TaskCreated` | `TaskCreate` ツールでタスク作成時 | Yes | matcherなし |
 | `Setup` | **`claude --init-only` 起動時、または `-p` モードでの `--init` / `--maintenance` 時のみ**（通常起動では発火しない。2026-10 ドキュメントで明確化）。CI / スクリプトから明示的に起動する一度きりの準備・定期クリーンアップ用。matcher は起動フラグに対応（`init` = `--init-only` / `-p --init`、`maintenance` = `-p --maintenance`）。`--init-only` は Setup フックと `startup` matcher の SessionStart フックを実行して会話を開始せず終了する。セッションごとの初期化には `SessionStart` を使う。**Setup フックも `CLAUDE_ENV_FILE` にアクセスでき、書いた変数はそのセッションの以後の Bash コマンドに引き継がれる**（SessionStart と同様。2026-11-05 巡回で反映。v2.1.318 でクラウドセッションにおいて Setup フックが書いた変数が Bash に届かないバグが修正された）。Setup で実行されるのは `type: "command"` フックのみ（`mcp_tool` は常にスキップ、`http` / `prompt` / `agent` は非サポート） | No | `init` / `maintenance` |
@@ -506,6 +508,18 @@ v2.1.133 以降、ツール実行コンテキストを持つイベント（`PreT
 
 `level` はフック実行時点の effort **設定**で、スキル / サブエージェントの frontmatter `effort` や `ultrathink` によるレベルも反映される。モデルが未対応のレベルを指定した場合は実際に実行されたレベルが入る。**変更したレベルは適用開始前からここに現れうる**（2026-10-30 ドキュメント改訂。新レベルの適用開始タイミングは model-config の "When a new effort level starts" 参照）。加えて、hooks のコマンドおよび Bash ツールサブプロセスから `$CLAUDE_EFFORT` 環境変数で同じ値が参照可能。
 
+**v2.1.345 以降、ツール / 権限 / `Stop` フックの入力に次の2フィールドが追加された**（2026-12-13 巡回で反映）:
+
+```json
+{
+  "model": "claude-opus-5",
+  "context_window": { "context_window_size": 1000000 }
+}
+```
+
+- `model`: フック実行時点のセッションのモデル。`PostModelSwitch` フックを待たずに現在のモデルで分岐できる
+- `context_window.context_window_size`: そのモデルのコンテキストウィンドウサイズ。コンパクション前の残量判断等に使える
+
 ### 6.2 イベント固有の入力フィールド
 
 | イベント | 追加入力フィールド |
@@ -524,7 +538,7 @@ v2.1.133 以降、ツール実行コンテキストを持つイベント（`PreT
 >
 > **フック決定後の権限チェック失敗時の挙動（v2.1.323 で変更）**: `PreToolUse` フックが `allow` を返した後にツールの権限チェックがエラーで失敗した場合、Claude Code は**フックが答えなかったものとして**その呼び出しを判定する。`PermissionRequest` フックが書き換えた入力で権限チェックが失敗した場合は**再度ユーザーに確認**する（誰にも確認できない環境では呼び出しを拒否）（2026-11-14 巡回で反映）。
 >
-> **`mcp_server` オブジェクト（v2.1.274+、2026-09-18 ドキュメント改訂で明文化）**: MCP ツールの場合、`PreToolUse` / `PermissionRequest` / `PostToolUse` / `PostToolUseFailure` / `PermissionDenied` の入力に `mcp_server` オブジェクトが加わる。サーバーの `name` と、定義の提供元を示す `source`（`plugin`, `sdk`, `user` / `project` 等の設定スコープ。全列挙は Agent SDK リファレンスの `McpServerProvenance`）を持つ。**信頼判断は `name` や `mcp__<server>__` プレフィックスではなく `source` に基づくこと**（名前は偽装可能なため）。
+> **`mcp_server` オブジェクト（v2.1.274+、2026-09-18 ドキュメント改訂で明文化）**: MCP ツールの場合、`PreToolUse` / `PermissionRequest` / `PostToolUse` / `PostToolUseFailure` / `PermissionDenied` の入力に `mcp_server` オブジェクトが加わる。サーバーの `name` と、定義の提供元を示す `source`（`plugin`, `sdk`, `user` / `project` 等の設定スコープ。全列挙は Agent SDK リファレンスの `McpServerProvenance`）を持つ。**信頼判断は `name` や `mcp__<server>__` プレフィックスではなく `source` に基づくこと**（名前は偽装可能なため）。**v2.1.337 以降 `built_in` フィールドが追加された**（2026-12-13 巡回で反映）: Claude Desktop が自前のサーバーに設定するフラグで、**`built_in: true` のサーバーにはコマンドを実行するものやコンピュータを操作するものが含まれる**ため、権限フックで扱う際は `source` と併せて確認すること。
 >
 > `permission_suggestions`（2026-11-09 巡回で改訂）: `PreToolUse` と同じ `tool_name` / `tool_input` を受け取るが `tool_use_id` は無い。`permission_suggestions` には Claude Code がその要求に対して提案する**権限更新（allow ルールの追加、権限モードの変更など）**が入る。**各権限ダイアログは自前で選択肢を構築する**: ファイル編集のダイアログなどは配列を一切読まず要求自体から選択肢を導出し、suggestion エントリを持たない選択肢（「Yes, and switch to auto mode」等、permission update を介さずモードを直接変えるもの）も提示されうる。フックは受け取った `permission_suggestions` の 1 つをそのまま `updatedPermissions` として出力できる。
 >

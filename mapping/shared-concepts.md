@@ -235,8 +235,9 @@ Skills は両プラットフォームで最も互換性の高い概念の一つ:
 | **PostCompact** | なし（`SessionStart` の compact source） | サポート（0.148.0+） | Codex 固有。Claude 側は compact 後の `SessionStart` に写す |
 | **SubagentStart** | なし | サポート（0.133.0+） | Codex 固有 |
 | **SubagentStop** | サポート | サポート（0.133.0+） | **共通** |
-| **PermissionRequest** | なし | サポート（0.148.0+） | Codex 固有 |
-| **Interrupt** | なし | サポート（0.150.0+） | Codex 固有。ターン中断の記録・後始末用。中断は阻止できず、既定タイムアウト 1 秒・上限 3 秒 |
+| **PermissionRequest** | サポート | サポート（0.148.0+） | **共通**（2026-12-13 巡回で訂正: Claude Code 側にも `PermissionRequest` は存在する。Claude 側は `hookSpecificOutput.decision` で allow / deny と `updatedInput` / `updatedPermissions` まで返せる点が差分） |
+| **Interrupt** | サポート（v2.1.335+） | サポート（0.150.0+） | **共通**（2026-12-13 巡回で更新: Claude Code v2.1.335 で `Interrupt` が追加され、両者で中断を捕捉できるようになった）。入力で**人 / 他セッション / システムのどれが停止させたか**が分かる。Codex 側は既定タイムアウト 1 秒・上限 3 秒で、どちらも中断の阻止はできない |
+| **PreSkillShellCommand** | サポート（v2.1.332+） | なし | **Claude 固有**（2026-12-13 巡回で追加）。スキル / コマンドのインライン shell コマンドをロード時に拒否する。Codex 側の代替は `PreToolUse` ＋ `onFailure = "block"`（0.173.0+）でツール実行段階で止めること |
 | **Notification 等の UI 系** | サポート | なし | Claude 固有 |
 | **ハンドラ: Command** | サポート | サポート | **共通**。Codex は `commandWindows` で OS 分岐可 |
 | **ハンドラ: mcp_tool** | なし | サポート（0.148.0+） | Codex 固有。Claude は command / Agent で代替 |

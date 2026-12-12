@@ -154,8 +154,10 @@ Codex と Claude の Skills は SKILL.md フォーマットが共通のため、
 | `SessionStart` / `SessionEnd` / `Stop` / `UserPromptSubmit` | 同名イベント | **直接対応**（`SessionEnd` は 0.148.0+） |
 | `PreToolUse` / `PostToolUse` / `PreCompact`（0.148.0+） | 同名イベント | **直接対応**。matcher のツール名を Claude 側の名称（`Bash` / `Edit` / `Write` 等）に読み替える |
 | `PostCompact`（0.148.0+） | `SessionStart`（source `compact`） | Claude 側は compact 後の `SessionStart` で代替 |
-| `SubagentStart` / `SubagentStop`（0.133.0+） | `SubagentStop` のみ | `SubagentStart` は Claude に相当イベントがない |
-| `PermissionRequest`（0.148.0+） | **相当なし** | Claude では `PreToolUse` + 権限ルールで近い制御を行う |
+| `SubagentStart` / `SubagentStop`（0.133.0+） | 同名イベント | **直接対応**（2026-12-13 巡回で訂正: Claude Code 側にも `SubagentStart` は存在する）。Claude 側の `SubagentStart` はサブエージェントの resume 時や、インプロセスのエージェントチームのチームメイトが新メッセージを処理するたびにも発火する点が差分 |
+| `PermissionRequest`（0.148.0+） | 同名イベント | **直接対応**（2026-12-13 巡回で訂正）。Claude 側は `hookSpecificOutput.decision` で allow / deny に加え `updatedInput` / `updatedPermissions`（権限ルールの動的付与）まで返せる |
+| `Interrupt`（0.150.0+） | `Interrupt`（**v2.1.335+**） | **直接対応になった**（2026-12-13 巡回で更新）。Claude 側は入力で**人 / 他セッション / システムのどれが停止させたか**が分かる。Codex 側のタイムアウトは既定 1 秒・上限 3 秒 |
+| `onFailure = "block"`（0.173.0+） | `PreToolUse` の exit 2 / `decision: "deny"` | **直接対応になった**（2026-12-13 巡回で追加）。従来 Codex 側はフック失敗でもツールを通していたため「ブロックは Claude のみ」だったが、0.173.0 で同期ハンドラに `onFailure = "block"` が入り、`PreToolUse` 検査失敗でツール実行を止められるようになった。**ただし公式はいずれもガードレールであって完全な enforcement 境界ではないと位置づけている** |
 | 11 イベント | 17+ イベント | 差分は主に通知系・UI 系（`Notification` 等） |
 | `command` ハンドラ | `command` ハンドラ | 同等。Codex 固有の `commandWindows` は Claude 側ではラッパースクリプトへ寄せる |
 | `mcp_tool` ハンドラ（0.148.0+） | **相当なし** | Claude では command ハンドラ内から MCP を叩くか、Agent ハンドラで代替。2026-09-01 に公式仕様が確定し、Codex 側は「エラー・サーバー不在ではブロックしない」「`SessionEnd` 非対応」「同期実行・ツール承認なし」。ブロックを期待する変換をしないこと |

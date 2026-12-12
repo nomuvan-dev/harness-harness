@@ -1,6 +1,8 @@
 # OpenAI Codex CLI 設定仕様
 
-最終更新: 2026-09-24（巡回更新。0.156.0 の worktree サポートのデフォルト有効化と `friendly` / `pragmatic` personality 設定の非推奨明文化を反映）
+最終更新: 2026-12-13（巡回更新。0.172.0〜0.177.3 を反映: **同期フックの `onFailure: block`（0.173.0）**、**Agent Plugins が `plugin.json` でフックを宣言可能に（0.175.0）**、**`features.daemon_updates = false` による管理者のデーモン更新ブロック（0.173.0）**、**`tui.max_conversation_width`（0.175.0）**、**`config_server.oauth` の自動発見（0.173.0）**、**connected app ツールごとの承認 reviewer（0.172.0）**、**`code_mode_host_grpc` の非推奨化（0.172.0）**、MCP 接続共有の既定化（0.173.0）。**破壊的: `-c` / `--config` の非推奨化（0.175.0）** は commands.md 参照）
+
+前回: 2026-09-24（巡回更新。0.156.0 の worktree サポートのデフォルト有効化と `friendly` / `pragmatic` personality 設定の非推奨明文化を反映）
 
 ---
 
@@ -82,6 +84,8 @@ skill_mcp_dependency_install = true      # スキル依存MCPサーバーの自�
 hooks = true                             # Hooks システム（0.124.0+ デフォルト有効。`features.codex_hooks` は非推奨エイリアス）
 plugin_hooks = true                      # プラグインバンドル hooks（0.131.0+ デフォルト有効）
 network_proxy = false                    # ネットワークプロキシ（0.131.0+ 段階的ロールアウト）
+daemon_updates = true                    # デーモン更新の許可（0.173.0+、2026-12-13 巡回で反映）。**managed `requirements.toml` またはローカル MDM ポリシーで `false` にすると、スケジュール更新・手動更新の双方がブロックされる**（管理者がバージョンを固定したい場合に使う）
+code_mode_host_grpc = true               # **0.172.0 で非推奨**（2026-12-13 巡回で反映）。Code Mode が全ホスト接続に gRPC を使うようになったため設定不要
 
 [features.context_management]
 experimental_mode = false                # 実験的コンテキスト管理（0.153.0+、既定無効）
@@ -124,6 +128,8 @@ status_line = ["model", "context", "git"]  # フッターステータスライ�
 auto_recap = false           # 自動リキャップを無効化（0.153.0+。手動 `/recap` は引き続き使える）
 disable_paste_burst = true   # ペーストバースト検出の無効化（0.153.0 でトップレベル設定から `[tui]` 配下へ移動。旧トップレベルキーもフォールバックとして有効）
 notification_method = "osc777"  # ターミナル通知方式（0.168.0+。承認通知は長いコマンドプレビュー付きでターミナル入力とネットワークアクセス要求を区別）
+max_conversation_width = 120    # **0.175.0 で追加**（2026-12-13 巡回で反映）。広い端末で会話とプロンプトボックスの幅を制限する
+status_line_align = "spread"    # **0.173.0 で追加**（2026-12-13 巡回で反映）。カスタムステータスラインの項目を左 / 中央 / 右寄せ、または端末幅へ均等配置
 ```
 
 #### 承認粒度（Granular Approval）
@@ -388,6 +394,12 @@ default_permissions = "restricted"
 
 managed ネットワーク制約下の承認は app-server のワイヤ仕様で `item/commandExecution/requestApproval` に `networkApprovalContext` が付き（v2 スキーマは対象 host / protocol を公開。`command` をシェルプレビューとして使わない指針）、**承認プロンプトは宛先（host・protocol・port）単位でグルーピング**され同一宛先の複数リクエストを1プロンプトで解除できる（0.167.0 の並行リクエスト逐次プロンプト化修正の仕様側裏付け。2026-11-09 巡回で反映）。`[permissions.<name>.network]` の managed 制約と execpolicy の `prompt-user` ルール（承認持ち越し不可・毎回人間承認）は GitHub の app-server README に記述があり、次回巡回で README を取得してから本節へ反映予定。
 
+**ツール単位の承認 reviewer（0.172.0+、2026-12-13 巡回で反映）**: connected app ツールごとに承認 reviewer を `config.toml` で設定できる。全ツール一律ではなく、リスクの高いツールだけ人間 reviewer を要求する運用が組める。あわせて **0.174.0 で `codex exec` の承認整合が修正**され、新規チャットで設定済み approvals を尊重し、resume / fork では保存済みポリシーと reviewer を継承する。**人間 reviewer が必須のとき `codex exec` は警告を出し、対話承認が必要なリクエストを拒否する**ため、CI では reviewer 設定を無人実行可能な形にしておくこと。
+
+**サンドボックスの symlink / junction 対応（0.174.0+、2026-12-13 巡回で反映）**: Linux / Windows のサンドボックスが、**同一ディレクトリが symlink / junction 経由で到達可能な場合もファイルシステム制限を強制**するようになった。また read-only チャットの制限が resume を繰り返しても保持される。従来 symlink 経由で抜けられていたハーネスは挙動が変わる。
+
+**`config_server.oauth` の自動発見（0.173.0+、2026-12-13 巡回で反映）**: `config_server.oauth` を省略すると、config server が公開する OAuth エンドポイントを Codex が自動発見する。
+
 ### 5.4 OpenTelemetry 監視（オプトイン）
 
 ```toml
@@ -646,6 +658,23 @@ matcher = "shell"
 > 一部の特殊ツール経路は既定のフック経路をオプトアウトできるため、公式はツールフックを「ガードレールであって完全な enforcement 境界ではない」と位置づけている。厳密なワイヤフォーマットは [codex-rs/hooks/schema/generated](https://github.com/openai/codex/tree/main/codex-rs/hooks/schema/generated) の生成スキーマを参照（main ブランチには未リリースのフィールドが含まれうる）。
 
 **プラグインバンドル hooks の環境変数**: プラグイン由来のフックコマンドには `PLUGIN_ROOT`（インストール済みプラグインルート）と `PLUGIN_DATA`（プラグインの書き込み可能データディレクトリ）が渡される。Claude Code のプラグインフックとの互換のため **`CLAUDE_PLUGIN_ROOT` / `CLAUDE_PLUGIN_DATA` も同時に設定される**（Claude⇔Codex でフックスクリプトを共用しやすい）。マニフェストの hooks パスはプラグインルート相対で、ルート外は不可。インストール／有効化しただけではフックは信頼されず、レビューして信頼するまでスキップされる。
+
+**`onFailure: "block"`（0.173.0+、2026-12-13 巡回で反映）**: 対応する**同期**のコマンド / MCP ツールハンドラに `onFailure = "block"` を設定すると、**`PreToolUse` 検査が失敗した時点でツールの実行を止められる**。これにより Claude Code の `PreToolUse` ブロックに相当するガード機構が Codex 側にも揃った。既定（`onFailure` 省略時）はフック失敗でもツールを通すため、**ガードを強制したいハーネスでは明示的に `block` を書くこと**。
+
+```toml
+[[hooks.PreToolUse]]
+matcher = "Bash"
+
+  [[hooks.PreToolUse.hooks]]
+  type = "command"
+  command = "python3 scripts/guard.py"
+  timeout = 30
+  onFailure = "block"   # 0.173.0+: 検査失敗でツールを実行させない
+```
+
+> ただし公式は引き続きツールフックを「ガードレールであって完全な enforcement 境界ではない」と位置づけている（一部の特殊ツール経路はフック経路をオプトアウトできる）。`onFailure = "block"` も万能ではなく、サンドボックス・承認ポリシーと併用すること。
+
+**Agent Plugins のフック宣言（0.175.0+、2026-12-13 巡回で反映）**: Agent Plugins が `plugin.json` でフックを宣言できるようになった（既存のフック承認フローを使用）。従来のプラグイン同梱 `hooks/hooks.json` に加わる経路で、プラグイン配布だけでフックを配れる。**リモートプラグインは 0.174.0 以降インストール / 更新時に署名付きアーカイブの digest と署名が展開前に検証される**。
 
 ### 7.4 対応イベント（2026-11-09 時点で 14 種）
 

@@ -1,6 +1,8 @@
 # Claude Code Skills & コマンド仕様書
 
-最終更新: 2026-11-22（巡回更新。v2.1.330 時点: Claude プロジェクトのクラウドスレッドがリポジトリの skills / agents / commands をロードする変更、スキル `model` 設定の波及縮小、auto モードのサブエージェント最終レポート審査を反映）
+最終更新: 2026-12-13（巡回更新。v2.1.331〜v2.1.346 を反映: **MCP サーバー由来スキル（beta、v2.1.332）**、**スキルのバックグラウンド実行（v2.1.337、frontmatter `background: false` で固定）**、**`PreSkillShellCommand` フック（v2.1.332、hooks.md に詳細）**、**frontmatter 64KB 上限（v2.1.340）**、**`computer-use` の予約スキル名化（v2.1.332）**、**`/release-notes` → `/changelog` 改名（v2.1.345）**、クラウドセッションが `.claude/skills` 配下の mods をロード（v2.1.335））
+
+前回: 2026-11-22（巡回更新。v2.1.330 時点: Claude プロジェクトのクラウドスレッドがリポジトリの skills / agents / commands をロードする変更、スキル `model` 設定の波及縮小、auto モードのサブエージェント最終レポート審査を反映）
 
 公式ドキュメント: https://code.claude.com/docs/en/skills / https://code.claude.com/docs/en/commands / https://code.claude.com/docs/en/sub-agents / https://code.claude.com/docs/en/scheduled-tasks / https://code.claude.com/docs/en/web-scheduled-tasks / https://code.claude.com/docs/en/plugins/install（2026-09-25 のドキュメント再編で discover-plugins から移動。プラグイン関連は https://code.claude.com/docs/en/plugins/overview 以下の約20ページ構成に分割された）
 
@@ -25,6 +27,7 @@ Skills は Claude の能力を拡張する仕組み。`SKILL.md` ファイルに
 | Additional directory | `--add-dir` で渡したディレクトリ内の `.claude/skills/<skill-name>/SKILL.md` | そのセッションのみ |
 | Plugin | `<plugin>/skills/<skill-name>/SKILL.md` | プラグイン有効時。`/plugin-name:skill-name` として露出 |
 | Plugin (単一スキル) | `<plugin>/SKILL.md` （`skills/` サブディレクトリなし） | プラグイン全体が単一スキルとしてサーフェスされる（v2.1.142） |
+| **MCP サーバー（beta）** | MCP サーバーが提供（ファイル配置ではない） | **v2.1.332+（2026-12-13 巡回で反映）**。`/` メニューに **`server:skill`** 形式で表示される。他のスコープのスキルの名前は変わらない。サーバー側でスキルを配るため、ハーネスにファイルを置かずに組織共通スキルを配布できる一方、**サーバーの信頼性がそのままスキルの信頼性になる**点に注意（信頼判断は `mcp_server.source` に基づくこと。hooks.md 参照） |
 | claude.ai アカウント | claude.ai アカウントで有効なスキル | Cowork / クラウドセッションに加え、**そのアカウントでサインインしたターミナルセッションにも自動同期**（2026-09-17 ドキュメント改訂。同期の詳細は後述） |
 
 スキルフォルダの追加ルール:
@@ -105,6 +108,10 @@ my-skill/
 
 ### 1.3 フロントマターフィールド
 
+> **frontmatter の 64KB 上限（v2.1.340、2026-12-13 巡回で反映）**: プロジェクト / プラグイン由来のスキル・コマンド・エージェントは、ファイル先頭の frontmatter が **64KB を超えるとロードされない**。`/status` が該当ファイル名を表示する。長い `description` や大量の `allowed-tools` を frontmatter に詰め込むハーネスは要確認（本文側へ移すこと）。
+
+> **`computer-use` は予約スキル名（v2.1.332、2026-12-13 巡回で反映）**: computer use をオンにした Mac では `computer-use` が予約名になり、**同名の自作スキル / コマンドはロードされない**（起動時に改名を促す通知が出る）。
+
 | フィールド | 必須 | 説明 |
 |:--|:--|:--|
 | `name` | No | **コマンド名**（`/` メニューに表示され、タイプして呼び出す名前）。省略時はディレクトリ名。小文字英数字とハイフンのみ（最大64文字）。**2026-10 ドキュメント改訂で、personal / project のスキルディレクトリでも `name` がコマンド名を設定するようになった**（他のコマンドが同名を使っていない場合。ディレクトリ名でも引き続き呼び出せる。従来は表示ラベルのみでコマンド名はディレクトリ名固定だった）。プラグインスキルでは従来どおり最終セグメントを置き換える |
@@ -120,7 +127,7 @@ my-skill/
 | `effort` | No | エフォートレベル (`low` / `medium` / `high` / `xhigh` / `max`。対応レベルはモデル依存)。**現在のターンの残りに適用**され、セッションの effort を上書きする（`CLAUDE_CODE_EFFORT_LEVEL` 環境変数は上書きしない。`context: fork` の場合はフォークされたサブエージェントの effort になる — 2026-10-30 ドキュメント改訂で適用範囲が明確化）。**v2.1.267 以降は Fable 5 / Opus 4.8 / Opus 4.7 のように既定 effort が固定されているモデルでも frontmatter の effort が適用される**（それ以前は固定が優先され frontmatter は無視されていた）。`maxEffortLevel` のキャップは引き続き適用される |
 | `context` | No | `fork` でフォークサブエージェントコンテキストで実行。v2.1.218 から fork スキルは既定でバックグラウンド実行 |
 | `agent` | No | `context: fork` 時のサブエージェントタイプ指定 |
-| `background` | No | `context: fork` スキルのバックグラウンド実行を `false` でオプトアウト（v2.1.218） |
+| `background` | No | `context: fork` スキルのバックグラウンド実行を `false` でオプトアウト（v2.1.218）。**v2.1.337 以降は fork スキルに限らず、Desktop / クラウド / Remote Control セッションで実行中のスキルを「Run in background」でバックグラウンドへ移せる**（サードパーティプロバイダを除く）。`background: false` を書いたスキルは会話内に固定され、この移動を禁止できる（2026-12-13 巡回で反映） |
 | `hooks` | No | スキルライフサイクルにスコープされたフック |
 | `paths` | No | スキル自動適用を限定するglobパターン。カンマ区切り文字列またはYAMLリスト。パスマッチ時のみ自動読み込み。パターンは Claude のカレント作業ディレクトリ基準で、**メイン会話では同一 git worktree 内のサブディレクトリへ `cd` した後も primary working directory 基準のまま**。基準ディレクトリ外のファイル（`/add-dir` した兄弟 worktree 等）にはマッチしない（2026-11-21 のドキュメント改訂で明文化） |
 | `shell` | No | インライン `` !`command` `` と ` ```! ` ブロックのシェル。`bash`（デフォルト）または `powershell`。`powershell` は [PowerShell ツール](tools.md)が有効な場合に機能する（Git Bash なしの Windows では既定 ON、Git Bash ありの Windows は claude.ai / Console アカウントで既定 ON、Bedrock / Vertex / Foundry と macOS / Linux / WSL は `CLAUDE_CODE_USE_POWERSHELL_TOOL=1` が必要。`0` でオフ） |
@@ -350,7 +357,7 @@ Claude Code に同梱されるスキル:
 | `/review [effort] [flags] [target]` | **v2.1.223 以降は `/code-review` のエイリアス**（同じ effort レベル・フラグ・ターゲットを受け付け、レベル省略時は最後にタイプした low〜max レベルを再利用）。それ以前は独立コマンドで、GitHub PR の単一パス読み取り専用レビュー（引数なしでオープン PR 一覧から選択。v2.1.186〜v2.1.201 は `/code-review medium` と同じマルチエージェントエンジン） |
 | `/dataviz` | チャート・ダッシュボード設計ガイダンススキル（カラーパレットバリデータ付き）（v2.1.198） |
 | `/commit-push-pr` | **2026-11-05 巡回で再確認: 公式 commands リファレンスに引き続き収載なし**（2026-11-03 に一覧から消失、削除済みコマンド表＝`/pr-comments` / `/vim` / `/ultraplan` にも履歴記載なし。2日連続の不在のため整理ミスではなく削除とみなす）。commit→push→PR作成。v2.1.206 でリポジトリの push remote（`remote.pushDefault` または唯一のremote）への `git push` を自動許可。v2.1.229 で `--force`/`--amend`/`--no-verify` 等の危険フラグを含む git/gh コマンドは自動承認しないよう変更 |
-| `/release-notes` | インタラクティブバージョンピッカー付き変更ログ表示 |
+| `/changelog` | **v2.1.345 で `/release-notes` から改名**（旧名も引き続き有効。2026-12-13 巡回で反映）。**最後の更新以降の変更**を表示し、検索できる（従来はインタラクティブバージョンピッカー付きの変更ログ表示） |
 | `/sandbox` | サンドボックスモード切替 |
 | `/schedule [description]` | クラウドスケジュールタスク（旧称 routines）の作成・更新・一覧・実行。直近の実行履歴も対話で確認可。エイリアス `/routines`（2026-11-05 commands リファレンスで確認） |
 | `/autofix-pr [prompt]` | 現在のブランチのPRを監視するクラウドセッション（Claude Code on the web）を起動し、CI失敗・レビューコメントに自動で修正pushする Auto-fix を有効化。`gh pr view` でPRを検出。プロンプトで対応方針を指定可（例: `/autofix-pr only fix lint and type errors`）。`gh` CLI とweb版アクセスが必要 |
