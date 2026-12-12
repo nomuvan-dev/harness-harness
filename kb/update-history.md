@@ -1,5 +1,77 @@
 # harness-harness 更新履歴
 
+## 2026-12-13 — 公式ドキュメント巡回（3週間分の一括キャッチアップ）
+
+### 巡回の前提
+
+前回巡回（2026-11-22）から約3週間空いたため、巡回対象 69 URL を全件再取得した。なお `.patrol-cache/url-metadata.json` の `content_md5` は過去の巡回とは異なる抽出方式（WebFetch 由来の正規化テキスト）で作られていたため、今回の raw 取得ハッシュとは全件不一致となり**キャッシュ差分検出は機能しなかった**。今回からハッシュは curl の raw レスポンスに対して記録し、次回以降は差分検出が効くようにした。
+
+### 検出・更新
+
+**Claude Code**: **v2.1.331〜v2.1.346**（2026-11-23〜12-11、公開12バージョン。2.1.338 / 342〜344 は未公開）を一括反映。ハーネス観点の目玉:
+
+1. **新フックイベント2種** — `PreSkillShellCommand`（v2.1.332。スキル / コマンドのインライン shell コマンドをロード時に拒否。**v2.1.331 以前では設定ファイルに書くと起動時にダイアログが出る**ため全端末更新後に導入）と `Interrupt`（v2.1.335。中断の発生元が人 / 他セッション / システムのどれかを報告）
+2. **MCP サーバー由来スキル（beta）**（v2.1.332。`/` メニューに `server:skill` 形式）
+3. **スキルのバックグラウンド実行**（v2.1.337。frontmatter `background: false` で会話内に固定）
+4. **mods API の大規模拡張**（v2.1.333 で `$.session.load` / `$.ui.render` / `$.ui.key` / `$.http.stream` / `$.fs.*` / `$.store` の compare-and-set / `$.tool.register` の traits 等数十項目。v2.1.339 で `$.model.*` に messages・tools・`from`）
+5. **サンドボックス既定の硬化** — v2.1.341 でサンドボックス化コマンドが保存済み credential を**既定で読めなくなった**、v2.1.346 で Claude Code 自身を read-only 化＋`sandbox.allowNewRepositories`
+6. **auto モードの判定強化** — v2.1.340 で MCP のブラウザ / シミュレータ操作をルール許可でもブロック可能に、v2.1.345 でスキル / コマンド / エージェントのフック由来 approve を無視＋`sandbox.autoAllowBashIfSandboxed` が検査を免除しなくなった、v2.1.346 でフックが走らせるスクリプトへの編集も検査
+7. **プラグイン / スキルの frontmatter 64KB 上限**（v2.1.340）
+8. **`/release-notes` → `/changelog` 改名**（v2.1.345。旧名も有効）
+9. **破壊的変更に注意すべきもの** — `--allowedTools` / `--tools` の複数値渡しで起動失敗（v2.1.333）、Windows の Bash バックスラッシュ扱いが Git Bash 準拠へ（v2.1.340。**2重バックスラッシュを入れる `PreToolUse` フックは削除すべき**）、`claude mcp get` の秘密値 redact（v2.1.346）、バイナリの AOT コンパイル化（v2.1.339）、auto-compact 既定が 1M モデルで約 400K へ（v2.1.334）
+10. **新設定キー** — `lockedEffortLevel` / `customHeadersHelper` / `permissions.webFetchAllowRulesSkipAsk` / `sandbox.allowManagedExcludedCommandsOnly` / `sandbox.allowNewRepositories` / `sandbox.credentials.preset` / `allowedAdminConsoleOrgUUIDs` / `disableWindowsBashCommandSplit` ほか、環境変数 11 種
+
+**Codex CLI**: **安定版 0.172.0〜0.177.3**（2026-11-24〜12-11）を一括反映。最新安定版は **0.177.3**（0.176.1 / 0.177.1 はノートなしパッチ、0.176.0 は安定版として未公開）。ハーネス観点の目玉:
+
+1. **同期フックの `onFailure: block`**（0.173.0）— `PreToolUse` 検査の失敗でツール実行を止められるようになり、**Claude Code の `PreToolUse` ブロックに相当する機構が Codex 側にも揃った**（mapping を更新）
+2. **Cloud の CLI 統合**（0.174.0 の `codex --cloud` / `codex resume --cloud`、0.175.0 の `codex exec --cloud`）と**レガシー `codex cloud` / `codex apply` の削除**（0.175.0）
+3. **`-c` / `--config` の非推奨化**（0.175.0。レガシー設定キー限定。**既存 CI スクリプトは要修正**）
+4. **Agent Plugins が `plugin.json` でフックを宣言可能に**（0.175.0）＋リモートプラグインの署名検証（0.174.0）
+5. **サンドボックスの symlink / junction 対応**（0.174.0。従来抜けられていた経路が塞がれた）
+6. **管理者によるデーモン更新ブロック**（0.173.0。`features.daemon_updates = false`）
+7. **GPT-6.3 Astra がバンドルカタログの既定モデルに**（0.177.3）
+
+**mapping の整合性修正**: 今回の変更に伴い、以下を更新・訂正した。
+
+- `Interrupt` を「Codex 独自」→「**両者対応**」へ（Claude v2.1.335 で追加）
+- `onFailure = "block"` を Codex 側のブロック手段として追加（従来「ブロックは Claude のみ」としていた記述を更新）
+- `PreSkillShellCommand` を Claude 固有イベントとして追加（Codex 側代替は `PreToolUse` + `onFailure = "block"`。ただしロード前検査にはならない）
+- **既存の誤りを訂正**: `PermissionRequest` と `SubagentStart` を「Codex 独自 / Claude に相当なし」と記載していたが、いずれも Claude Code に存在する
+
+**スキルエコシステム（Phase 3.5）**: 前回 2026-11-17 から7日超のため実施。
+
+- claude.com/plugins が **532 → 671 プラグイン**（約3週間で +139）と急増
+- anthropics/skills は **207.4K stars**（+11.5K）、最終 push 2026-12-04、**19 スキル据え置き**（追加・削除なし）
+- openai/skills は 29.5K stars・最終 push 2026-10-28 から進展なし（deprecated 継続）
+- openai/codex-plugin-cc は 35.9K stars だが**最終 push 2026-07-08 から約5ヶ月更新なし** — 推薦時に伝えること
+- skills.sh: find-skills 4.8M で首位継続、**agent-browser 2.0M で2位・design-mobile-apps 2.0M で3位に急伸**
+- **新規追跡2件（ともに Tier B）**: **mattpocock/skills クラスタ**（開発ワークフロー、合計 6.7M。ルーブリック 9 点で機械的には Tier A 相当だが初観測かつ内容未精査のため Tier B 開始。**精査前に推薦しないこと**）、**heygen-com/hyperframes クラスタ**（メディア生成、上位4枠を占有。外部 SaaS 課金リスクあり）
+- **方針の再確認**: skills.sh 上位をベンダークラスタ（open.feishu.cn 18.7M、heygen-com、101-skills/superpowers 等）が占める傾向が強まったため、**installs 順位だけを採用シグナルとして使わない**
+- design-mobile-apps は3巡回連続で上位維持・installs 伸長を確認したが、**関連性 1 が据え置きのため Tier A 昇格は見送り**
+
+**公式ドキュメントの構造変化**: `llms.txt` の掲載ページを前回スナップショットと比較した結果、`plugins/*`（`overview` / `create` / `install` / `manifest-reference` / `mods/*` 等）、`sandbox-*`、`code-review-*`、`pr-steward-*`、`ship-command*`、`approvals-*`、`vs-code-*` への**大規模なページ分割**が進んでいた。旧 `plugins.md` / `plugins-reference.md` / `plugin-*.md` と `whats-new/*` は削除。`approvals-*`（Claude Approvals）・`pr-steward-*`（`/steward`）・`ship-command*`（`/ship`）・`eval-builder` は specs/ でまだ扱っていない領域であり、**次回以降の巡回で specs への取り込みを検討する**。
+
+### 更新ファイル
+
+- `specs/claude/changelog.md`（v2.1.331〜v2.1.346 の12セクション追加＋ヘッダ更新）
+- `specs/claude/hooks.md`（`PreSkillShellCommand` / `Interrupt` をイベント表に追加、ツール / 権限 / Stop フック入力の `model`・`context_window.context_window_size`、`mcp_server.built_in`）
+- `specs/claude/configuration.md`（新設定キー6種＋環境変数11種、サンドボックス credential 既定変更の明記）
+- `specs/claude/skills-and-commands.md`（MCP サーバー由来スキル、バックグラウンド実行、frontmatter 64KB 上限、`computer-use` 予約名、`/changelog` 改名）
+- `specs/claude/mcp.md`（MCP 由来スキル、`claude mcp add --web`、`claude mcp get` redact、結果 50,000 文字超のファイル退避、`built_in`）
+- `specs/codex/changelog.md`（0.172.0〜0.177.3 の6セクション追加＋ヘッダ更新）
+- `specs/codex/configuration.md`（`onFailure: block`、Agent Plugins のフック宣言、`features.daemon_updates`、`tui.max_conversation_width` / `status_line_align`、ツール単位 reviewer、symlink / junction 対応、`config_server.oauth` 自動発見）
+- `specs/codex/commands.md`（`--cloud` / `--env`、`codex cloud` / `codex apply` 削除、`-c` 非推奨化、`/plugins`、`/status` タブ化、`/diff` 強化）
+- `mapping/shared-concepts.md` / `mapping/claude-to-codex.md` / `mapping/codex-to-claude.md`（上記の整合性修正）
+- `kb/skills/_index.md` / `kb/skills/recommended.md`（Phase 3.5 の結果）
+- `kb/update-history.md`（本記録）
+
+### 次回への申し送り
+
+1. **`approvals-*` / `pr-steward-*` / `ship-command*` / `eval-builder` を specs/ に取り込むか判断する**（Claude Approvals は PR ゲーティングの新プロダクト領域で、ハーネス設計に影響し得る）
+2. **mattpocock/skills クラスタの SKILL.md を精査**し、Tier A 昇格の可否を判断する
+3. `.patrol-cache` のハッシュ方式を raw レスポンス基準に統一したので、次回は差分検出が効くかを確認する
+4. Codex specs（`configuration.md` / `commands.md`）は本巡回前まで 2026-09-24 時点のままだった。changelog に蓄積された 0.157〜0.171 の内容が未反映の可能性があるため、**Codex specs の棚卸しを別途行う**
+
 ## 2026-11-22 — 公式ドキュメント巡回
 
 ### 検出・更新

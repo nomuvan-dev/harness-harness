@@ -162,8 +162,9 @@ model_reasoning_effort = "high"
 | （Claude は `SessionStart` の compact source で代替） | `PostCompact`（0.148.0+） | Codex 独自の明示イベント |
 | `SubagentStop` | `SubagentStop`（0.133.0+） | **直接対応** |
 | （Claude にはない） | `SubagentStart`（0.133.0+） | Codex 独自。サブエージェント起動契機での前処理に利用 |
-| （Claude にはない） | `PermissionRequest`（0.148.0+） | Codex 独自。権限確認の発生を捕捉 |
-| （Claude にはない） | `Interrupt`（0.150.0+、2026-09-03 に公式ドキュメント収載） | Codex 独自。メインスレッドのターン中断時に走る。**アイドルスレッドとサブエージェントでは走らず `matcher` は無視**。入力に `turn_id` / `permission_mode` を含む。既定タイムアウト 1 秒・上限 3 秒で、中断の阻止やターン再開はできない。出力は終了コード 0 の無出力か `systemMessage` を含む JSON のみ（プレーンテキストは不正）。Claude 側は Esc 中断を捕捉するイベントを持たないため、変換時は Codex 側限定の機能として残す |
+| `PermissionRequest` | `PermissionRequest`（0.148.0+） | **直接対応**（2026-12-13 巡回で訂正: Claude Code 側にも存在する）。Claude 側は `hookSpecificOutput.decision` で allow / deny に加え `updatedInput` / `updatedPermissions` まで返せるため、権限ルールの動的付与は Claude 側のみ可能 |
+| `Interrupt`（**v2.1.335+**。2026-12-13 巡回で Claude 側にも追加されたことを反映） | `Interrupt`（0.150.0+、2026-09-03 に公式ドキュメント収載） | **直接対応になった**（従来は Codex 独自）。メインスレッドのターン中断時に走る。**アイドルスレッドとサブエージェントでは走らず `matcher` は無視**。入力に `turn_id` / `permission_mode` を含む。既定タイムアウト 1 秒・上限 3 秒で、中断の阻止やターン再開はできない。出力は終了コード 0 の無出力か `systemMessage` を含む JSON のみ（プレーンテキストは不正）。Claude 側は Esc 中断を捕捉するイベントを持たないため、変換時は Codex 側限定の機能として残す |
+| `PreSkillShellCommand`（v2.1.332+） | **対応なし** | **2026-12-13 巡回で追加**。Claude 側はスキル / コマンドのインライン shell コマンドを**ロード時**に拒否できる。Codex 側の代替は `PreToolUse` ＋ `onFailure = "block"`（0.173.0+）で**ツール実行時**に止めること（ロード前の検査にはならない） |
 | `Notification` 他の UI 系イベント | **対応なし** | Claude は 17+ イベント。残差は主に通知・UI 系 |
 | HTTP ハンドラ | **対応なし** | 代替: `mcp_tool` ハンドラ（0.148.0+）で MCP サーバー経由の外部連携、または command ハンドラ内で `curl` |
 | Prompt ハンドラ | **設定は受理されるが未実装** | `type = "prompt"` はパースされるがスキップ警告が出る。代替: AGENTS.md に判断基準を記述 |

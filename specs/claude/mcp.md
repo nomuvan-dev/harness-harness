@@ -1,6 +1,8 @@
 # Claude Code MCP 仕様書
 
-最終更新: 2026-11-22（巡回更新。MCPタスクのクラウドセッション対応とサーバー実装者向け ttlMs / pollIntervalMs 推奨を反映）
+最終更新: 2026-12-13（巡回更新。v2.1.331〜v2.1.346 を反映: **MCP サーバー由来スキル（beta、v2.1.332）**、**`claude mcp add --web`（v2.1.335）**、**`claude mcp get` の秘密値 redact（v2.1.346）**、**バックグラウンド MCP ツール結果 50,000 文字超のファイル退避と `anthropic/maxResultSizeChars`（v2.1.346）**、**MCP 接続共有の既定化相当の変更とフックへの `built_in` フィールド（v2.1.337）**、`allowedMcpServers` が Artifacts サーバーをブロックしなくなった変更（v2.1.337））
+
+前回: 2026-11-22（巡回更新。MCPタスクのクラウドセッション対応とサーバー実装者向け ttlMs / pollIntervalMs 推奨を反映）
 
 公式ドキュメント: https://code.claude.com/docs/en/mcp
 
@@ -18,6 +20,7 @@
 - **デザイン統合**: 「Figma のデザインに基づいてテンプレートを更新」
 - **ワークフロー自動化**: 「Gmail の下書きを作成」
 - **外部イベントへの反応**: チャンネル機能で Telegram / Discord / webhook イベントを受信
+- **スキルの配布（beta、v2.1.332+）**: MCP サーバーがスキルを提供し、`/` メニューに **`server:skill`** 形式で現れる（2026-12-13 巡回で反映）。ファイルを各リポジトリに置かずに組織共通スキルを配れるが、**サーバーの信頼性がスキルの信頼性になる**
 
 ---
 
@@ -102,8 +105,11 @@ claude mcp add --transport stdio my-server -- cmd /c npx -y @some/package
 # サーバー一覧
 claude mcp list
 
-# サーバー詳細
+# サーバー詳細（v2.1.346 以降、Authorization 等の秘密ヘッダ / 環境変数値は [REDACTED] 表示）
 claude mcp get github
+
+# リモートサーバーを claude.ai コネクタとして追加（v2.1.335+、有料プラン）
+claude mcp add --web <name> <url>
 
 # サーバー削除
 claude mcp remove github
@@ -216,6 +222,13 @@ v2.1.154: `claude mcp list` / `get` の出力がパイプされた場合、未�
 | `alwaysLoad` | `true` でそのサーバーのツールを tool-search のディファード化対象から外し常時ロード（v2.1.121）。v2.1.287 以降は `false` の明示指定でそのサーバーの**全ツール**を tool search 背後にディファード |
 
 ### 3.6 接続の堅牢性
+
+- **v2.1.337: フックが受け取る `mcp_server` に `built_in` が追加**（2026-12-13 巡回で反映）。Claude Desktop が自前サーバーに設定するフラグで、`built_in: true` にはコマンド実行やコンピュータ操作を行うサーバーも含まれる。詳細は [hooks.md](hooks.md) 参照。
+- **v2.1.337: `allowedMcpServers` が Claude Code 自身の Artifacts サーバーをブロックしなくなった**（2026-12-13 巡回で反映）。ブロックするには `deniedMcpServers` または組織の Artifacts 設定を使う。
+- **v2.1.346: バックグラウンド MCP ツールの結果が 50,000 文字を超えるとファイルに保存される**（2026-12-13 巡回で反映。コンテキスト節約）。サーバー側は `anthropic/maxResultSizeChars` でこの上限を引き上げられる。
+- **v2.1.335: Read の PDF ページ画像は、呼び出しと待機中の `PostToolUse` フックが走っている間に読むこと**（2026-12-13 巡回で反映。後からでは読めない）。
+- **v2.1.346: MCP サーバーが `tools.listChanged` を宣言しない場合、再接続までツール変更が Claude に見えなかった問題が修正された**（2026-12-13 巡回で反映）。
+- **v2.1.341: MCP サインインのローカルポート選択方式が変更された**（2026-12-13 巡回で反映）。単一ポートしか受け付けないプロバイダでは `--callback-port` で明示指定する。
 
 - v2.1.121 以降、MCP サーバー起動時に transient error が発生しても最大 3 回まで自動リトライする（従来は接続不能のまま停止）。
 - セッション resume 直後、保存済み会話からのツール呼び出し時にサーバーがまだ初回接続中の場合、呼び出しを最大 10 秒保留しツールが利用可能になり次第実行する。時間内に接続しない場合や、既に失敗後の再接続リトライ中の場合は `No such tool available` エラー（2026-10-03 ドキュメント改訂で明文化）。

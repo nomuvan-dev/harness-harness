@@ -1,6 +1,8 @@
 # OpenAI Codex CLI コマンド仕様
 
-最終更新: 2026-09-24（巡回更新。0.156.0 の `/tui`・`/voice settings`・`/daemon`・`--no-daemon`・`/usage` アナリティクス拡張、personality 非推奨を反映）
+最終更新: 2026-12-13（巡回更新。0.172.0〜0.177.3 を反映: **`codex --cloud` / `codex resume --cloud` / `codex exec --cloud`**、**レガシー `codex cloud` / `codex apply` の削除**、**`-c` / `--config` の非推奨化**、`/status` のタブ化レポート、`/diff` の worktree 全体表示、`/plugins`、スラッシュコマンド引数の Tab 補完）
+
+前回: 2026-09-24（巡回更新。0.156.0 の `/tui`・`/voice settings`・`/daemon`・`--no-daemon`・`/usage` アナリティクス拡張、personality 非推奨を反映）
 
 ---
 
@@ -24,7 +26,8 @@
 
 | コマンド | 構文 | 説明 |
 |----------|------|------|
-| `/diff` | `/diff` | Git の変更差分を表示（未追跡ファイル含む） |
+| `/diff` | `/diff` | Git の変更差分を表示（未追跡ファイル含む）。**0.174.0 でチャット横レビューとファイル引用の全行ハイライトに対応、0.175.0 で staged / unstaged / untracked をサブディレクトリからでも worktree 全体で表示**（2026-12-13 巡回で反映） |
+| `/plugins` | `/plugins` | **0.177.0 で追加**（2026-12-13 巡回で反映）。Cloud でインストール済み ChatGPT プラグインを検索し、autocomplete でメンションする |
 | `/review` | `/review` | ワーキングツリーの変更をレビュー分析（ベースブランチ差分、未コミット変更、特定コミット等のプリセット） |
 | `/copy` | `/copy` | 最新の Codex 出力をクリップボードにコピー。**0.154.0 以降、リッチテキストアプリへの貼り付けで書式が保持される**ようになり、`/copy` でステータス出力もコピーできる |
 | `/mention` | `/mention <path>` | 特定のファイルやフォルダを会話に添付 |
@@ -58,7 +61,7 @@
 
 | コマンド | 構文 | 説明 |
 |----------|------|------|
-| `/status` | `/status` | セッション設定とトークン使用量を表示。TUI がリモートトランスポート経由で接続されている場合は接続詳細とサーバーバージョンも表示（0.135.0+）。0.148.0+ では対象となる Business / Enterprise ワークスペースでスレッド単位の**推定クレジット / USD コスト**とモデル・推論・速度・トークンの内訳を表示（ステータスライン・ターミナルタイトルにも反映。取得は非同期で、開いた後にカードが更新される） |
+| `/status` | `/status` | セッション設定とトークン使用量を表示。TUI がリモートトランスポート経由で接続されている場合は接続詳細とサーバーバージョンも表示（0.135.0+）。0.148.0+ では対象となる Business / Enterprise ワークスペースでスレッド単位の**推定クレジット / USD コスト**とモデル・推論・速度・トークンの内訳を表示（ステータスライン・ターミナルタイトルにも反映。取得は非同期で、開いた後にカードが更新される）。**0.174.0 でタブ化レポートに刷新**（2026-12-13 巡回で反映）: ライブ使用量・レート制限・アクティブチャットの確定済み権限を表示し、個別フィールド / レポート全体をコピーできる。**0.175.0 でカスタムモデルプロバイダが報告するレート制限も表示** |
 | `/usage` | `/usage` | 日次・週次・累計のアカウントトークン使用量ビュー（0.140.0+）。usage-limit reset credits の表示・redeem（0.142.0+、0.144.0 でクレジット種別・期限表示と選択 redeem）。**0.156.0 でアナリティクスダッシュボードに拡張**: アカウント使用量・トークン合計に加えプラグイン / スキルのアクティビティを閲覧可能 |
 | `/debug-config` | `/debug-config` | 設定レイヤーと requirements 診断を出力 |
 | `/ps` | `/ps` | 実験的バックグラウンドターミナルと出力を表示 |
@@ -122,7 +125,7 @@ codex -q "タスクの説明"
 | `--ask-for-approval, -a <policy>` | 承認ポリシー（`untrusted` / `on-request` / `never`） |
 | `--sandbox, -s <mode>` | サンドボックスモード（`read-only` / `workspace-write` / `danger-full-access`） |
 | `--profile, -p <name>` | 設定プロファイルを読み込み |
-| `--config, -c <key=value>` | 設定値を上書き |
+| `--config, -c <key=value>` | 設定値を上書き。**0.175.0 で非推奨化され、レガシー設定キーに限定された**（2026-12-13 巡回で反映）。他の設定は専用フラグまたは `config.toml` を使う。**`-c` に依存する CI スクリプト・ハーネスは要修正** |
 | `--cd, -C <path>` | 作業ディレクトリを設定 |
 | `--add-dir <path>` | 追加の書き込み可能ディレクトリを付与 |
 | `--image, -i <path>` | 画像ファイルを添付 |
@@ -134,6 +137,8 @@ codex -q "タスクの説明"
 | `--enable / --disable <feature>` | 機能フラグの有効化/無効化 |
 | `--no-alt-screen` | TUI の代替画面モードを無効化 |
 | `--no-daemon` | ローカルバックグラウンドサーバー（デーモン）を使わずに実行（0.156.0+） |
+| `--cloud` | **0.174.0 で追加**（2026-12-13 巡回で反映）。`codex --cloud` で Cloud チャットを開始、`codex resume --cloud` で再開、`codex exec --cloud`（0.175.0+）でスクリプトから Cloud タスクを実行し結果を JSON でストリーム |
+| `--env <ENV_ID>` | **0.174.0 で追加**（2026-12-13 巡回で反映）。新規 Cloud チャットの環境を選択。端末はプロジェクトごとに選んだ環境を記憶する |
 | `--oss` | ローカル OSS モデルプロバイダー（Ollama）を使用 |
 | `--search` | ライブ Web 検索を有効化 |
 
@@ -252,8 +257,8 @@ max_bytes = 1048576        # 最大サイズ（超過時は自動コンパクシ
 | `codex app` | デスクトップアプリを起動（macOS のみ） |
 | `codex mcp-server` | Codex 自体を MCP サーバーとして起動（他エージェントからの利用向け）。**0.149.1 (2026-08-24) で非推奨** → `codex app-server` を使う。Claude Code から使う場合は公式プラグイン [codex-plugin-cc](https://github.com/openai/codex-plugin-cc) |
 | `codex app-server` | プロダクト組み込み向けの JSON-RPC 2.0 サーバー。`--listen stdio://`（既定）/ `ws://` / `unix://`。`thread/*`・`turn/*`・`model/list`・`command/exec`・`fs/*` などを提供し、認証・履歴・承認・ストリーミングイベントを扱える。`codex mcp-server` の後継。`--listen off` も指定可。リモート TUI 接続（`codex app-server --listen ws://` ＋ `codex --remote wss://... --remote-auth-token-env CODEX_REMOTE_TOKEN`）、WebSocket 認証（`--ws-auth capability-token\|signed-bearer-token`、`--ws-token-file` / `--ws-token-sha256` / `--ws-shared-secret-file` / `--ws-issuer` 等、`/readyz`・`/healthz` プローブ、過負荷時 JSON-RPC `-32001`）、`--code-mode-host`（リモート Code Mode ホストの gRPC エンドポイント共有）に対応（2026-11-09 巡回で反映） |
-| `codex cloud` | クラウドタスク管理（`--env`, `--attempts` オプション） |
-| `codex apply <TASK_ID>` | Codex Cloud タスクの差分を適用 |
+| ~~`codex cloud`~~ | **0.175.0 で削除**（2026-12-13 巡回で反映）。非対話の Cloud 実行は `codex exec --cloud` へ移行すること |
+| ~~`codex apply <TASK_ID>`~~ | **0.175.0 で削除**（2026-12-13 巡回で反映）。`codex exec --cloud` へ移行すること |
 | `codex execpolicy check` | ポリシー評価（プレビュー機能） |
 | `codex update` | CLI 自身を最新版にアップグレード（0.128.0+） |
 | `codex doctor` | runtime / auth / terminal / network / config / ローカル状態を横断する診断（0.131.0+）。0.135.0 で環境・Git・ターミナル・app-server・thread inventory のリッチ診断を追加。0.149.0 でエンドポイント保護・ネットワーク/プロキシ障害・デスクトップアプリ状態・アップデート接続性・Windows サンドボックスの診断を追加 |
