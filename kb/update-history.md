@@ -1,5 +1,41 @@
 # harness-harness 更新履歴
 
+## 2026-12-14 — 公式ドキュメント巡回
+
+### 巡回の前提
+
+前回巡回（2026-12-13）からの差分巡回。前回からハッシュを curl の raw レスポンスに統一したため、**今回は初めてキャッシュ差分検出が正しく機能した**。巡回対象 69 URL を全件再取得し、ハッシュ一致分をスキップ対象として扱った。
+
+`kb/skills/_index.md` の `last_patrol` が 2026-12-13 で7日以内のため、**Phase 3.5（スキルエコシステム巡回）はスキップ**した。
+
+### 検出結果
+
+**Claude Code: 更新なし。** 最新安定版は **v2.1.346** のままで、GitHub `anthropics/claude-code` CHANGELOG.md の先頭エントリも変わらず。**code.claude.com 配下の巡回 URL は全件がバイト単位で前回と同一**（llms.txt / changelog / settings / settings-reference / skills / hooks / mcp / agent-teams / best-practices / sub-agents / tools-reference / plugins 配下・mods 配下・code-review 配下 / cloud-environments / claude-security ほか）。`specs/claude/` の実体更新は不要で、changelog の巡回記録のみ追記した。
+
+**Codex CLI: 安定版 0.177.4（2026-12-12）がリリース。ただしリリースノートなしのパッチ。** GitHub リリース本文は `rust-v0.177.3...rust-v0.177.4` の compare リンクのみ、公式 changelog ページの掲載も Full Changelog のみで新機能・修正の記載がない。**仕様に反映すべき CLI 側の変更はなし**。GitHub プレリリースは 0.178.0-alpha.5（2026-12-12）まで進行。あわせて **Codex app 26.1209**（2026-12-10、デスクトップアプリ）が掲載されたが CLI 仕様の対象外。サイト共通ナビは「Using GPT-6.2」→「**Using GPT-6.3**」に差し替わった（GPT-6.3 Astra のバンドルカタログ既定化自体は 0.177.3 で反映済み）。
+
+### 更新（docs 側に実質的な新事実3点＋訂正1点）
+
+CLI のリリースには何もなかった一方、**Codex の skills ドキュメントにハーネス設計上重要な事実が複数未反映だったことが判明**し、`specs/codex/configuration.md` の §6 を更新した。
+
+1. **`skills.max_context_tokens`（新規追記 §6.4.2）** — 初期スキルリストのコンテキスト予算。既定は**モデルのコンテキストウィンドウの 2%**、ウィンドウ不明時は **8,000 文字**、設定上限は **10,000 トークン**。超過時の挙動は **(a) まず各スキルの description を短縮 → (b) それでも収まらなければスキルを初期リストから丸ごと省略して警告**。つまり**スキルを入れすぎると、入れたスキルが暗黙マッチングの候補にすら上がらなくなる**。Claude Code には同等の明示的予算設定がないため **Codex 固有の制約**であり、推薦スキルを大量に積む設計では予算引き上げ・スキル数の絞り込み・description の短縮とトリガー語の front-load のいずれか／組み合わせが必要。
+2. **`[skills.bundled] enabled = false` と `[[skills.config]]` のセレクタ規則（§6.7 を拡充）** — 前者は**信頼済みプロジェクトの `.codex/config.toml`** で同梱システムスキルを一括無効化する。後者は **1エントリにつきセレクタ1つ**、`path` は絶対パスで `SKILL.md` 1ファイルのみ、`name` は**同名の全スキル**にマッチ、**複数マッチ時は last match wins**。
+3. **Record & Replay スキルレコーダー（新規追記 §6.4.1）** — 実演からスキルを起草するレコーダー。**ChatGPT デスクトップアプリ側の機能で Codex CLI 単体からは使えない**ため、CLI 中心のハーネスは `$skill-creator` か手動作成を前提にする。
+4. **訂正: 同梱スキル表（§6.3）** — SYSTEM スコープ（Codex 同梱・既定で有効）は **`skill-creator` / `skill-installer` の2つのみ**。従来本表に載せていた `openai-docs` は同梱ではなく **`$skill-installer` で導入する Personal スコープのスキル**だった。ハーネス生成時に「Codex なら openai-docs が最初から使える」と仮定しないこと。
+
+あわせて §6.4 に、暗黙マッチングが `description` のみを根拠にすること、および公式が **トリガー語の front-load を明示的に推奨**していることを追記した（上記1の短縮挙動と直結するため）。
+
+hooks / build-plugins / app-server ページはビルド ID・ナビノイズのみで実質変更なし（フックイベント一覧は既反映の内容と一致）。
+
+### 更新ファイル
+
+- `specs/codex/configuration.md` — §6.3 訂正、§6.4 追記、§6.4.1 / §6.4.2 新設、§6.7 拡充
+- `specs/codex/changelog.md` — 2026-12-14 巡回記録（0.177.4、docs 側の新事実）
+- `specs/claude/changelog.md` — 2026-12-14 巡回記録（更新なしの明示）
+- `kb/update-history.md` — 本エントリ
+
+---
+
 ## 2026-12-13 — 公式ドキュメント巡回（3週間分の一括キャッチアップ）
 
 ### 巡回の前提

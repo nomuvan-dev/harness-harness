@@ -102,7 +102,10 @@ model_reasoning_effort = "high"
 | `context: fork` サブエージェント実行 | サブエージェント機能（実験的） | `[features] multi_agent = true` で有効化 |
 | `allowed-tools` フロントマター | **対応なし** | 代替: `approval_policy` で全体制御 |
 | 動的コンテキスト注入 (`` !`command` ``) | **対応なし** | 代替: シェルスクリプトで事前にコンテキストを生成し、プロンプトに含める |
-| バンドルスキル多数 | バンドル3種（`skill-creator`, `skill-installer`, `openai-docs`） | Claude の方がバンドルスキルは豊富 |
+| バンドルスキル多数 | **バンドル2種**（`skill-creator`, `skill-installer`） | **2026-12-14 訂正**: 従来「3種（+`openai-docs`）」としていたが、公式が SYSTEM スコープとして挙げるのは2種のみ。`openai-docs` は `$skill-installer` で導入する Personal スキル。Claude の方がバンドルスキルは豊富 |
+| 初期スキルリストのコンテキスト予算 **なし**（明示的な設定キーは存在しない） | **`skills.max_context_tokens`**（既定: コンテキストウィンドウの 2% / 不明時 8,000 文字、上限 10,000 トークン） | **2026-12-14 巡回で追加。変換時の最重要注意点**。Codex は予算超過時に **description を短縮 → さらにスキルを初期リストから省略して警告**するため、**Claude 側で問題なく動いていた大量スキル構成をそのまま Codex に移すと、一部スキルが暗黙マッチングの候補から消える**。移行時は (a) `skills.max_context_tokens = 10000` に引き上げ、(b) スキル数を絞る、(c) description を短縮しトリガー語を先頭に寄せる、のいずれか／組み合わせを行い、`/skills` で全スキルが初期リストに載っているか警告の有無を確認すること |
+| スキルの個別無効化（設定ファイルから削除 / ディレクトリ移動） | `[[skills.config]]`（`path` or `name` + `enabled = false`、**last match wins**） / `[skills.bundled] enabled = false` | **2026-12-14 巡回で追加**。Codex は削除せず設定で無効化できる。`[skills.bundled]` は**信頼済みプロジェクトの `.codex/config.toml`** でのみ有効 |
+| Record & Replay 相当 **なし** | **Record & Replay**（ただし **ChatGPT デスクトップアプリ限定、Codex CLI 単体では不可**） | **2026-12-14 巡回で追加**。CLI 中心のハーネスでは変換先として当てにしないこと |
 
 ---
 
