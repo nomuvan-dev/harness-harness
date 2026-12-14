@@ -34,6 +34,14 @@ Claude Code・Codex CLIの公式ドキュメントとスキルエコシステム
 
 3. **キャッシュ更新**: 今回のハッシュを `.patrol-cache/url-metadata.json` に保存
 
+4. **ハッシュ差分の解釈（2026-12-15 巡回の知見。重要）**: 「変更あり」は実変更を意味しない。
+   - **`.md` を返すページ（`code.claude.com/docs/en/*.md`、`llms.txt`）はハッシュが安定**しており、差分＝実変更とみなしてよい
+   - **HTML を返すページはビルドID等で毎回ハッシュが動く**。`learn.chatgpt.com/docs/*`、`developers.openai.com/codex/*`、GitHub の HTML ページ、`claude.com/plugins`、`skills.sh/`、`agentskills.io/` が該当。**これらは「変更あり」と出ても実変更の根拠にならない**
+   - HTML ノイズ群の本文判定は **`.md` 版を取得して行う**: `https://learn.chatgpt.com/docs/<page>.md` は取得可能（`hooks` / `build-plugins` / `app-server` 等）。`developers.openai.com/codex/<page>.md` は **404** なので `learn.chatgpt.com` 側を使う。`changelog` は `.md` が無いため HTML から本文抽出する
+   - **「HTML ページだからノイズのみ」と結論してはならない**。2026-12-14 巡回は hooks / build-plugins をノイズ判定したが、翌日 `.md` 版本文を精査したところ **specs 未収載の事実が3点見つかった**（`async` バックグラウンドフック、`additionalContextLimit`、プラグインのビジュアルエディタ）。**ノイズ群は最低でも見出し一覧を specs と突合する**
+
+5. **`.patrol-cache/pages/` は差分の根拠にしない**: 更新が追従しておらず、`url-metadata.json` のハッシュより古い内容が残っている（HTML ページはクライアント側描画のため本文を含まないこともある）。**差分の正は `url-metadata.json` のハッシュ**であり、本文判断は「今回取得した `.md` 版 vs specs/ の記述」で行う
+
 キャッシュファイル:
 ```
 .patrol-cache/
@@ -46,6 +54,10 @@ Claude Code・Codex CLIの公式ドキュメントとスキルエコシステム
 変更が検出されたURLの内容を読み取り、対応するspecs/ファイルと比較して更新判断する。
 
 **AIエージェントとして柔軟に判断する。スクリプト的な固定処理ではない。**
+
+> **changelog に載らない事実がある（2026-12-15 巡回の知見）**: 公式 changelog には現れず**ドキュメント本文にのみ追記される仕様変更**が存在する。例: `/code-review --include-nits` / `--include-pre-existing`（v2.1.339 で追加されたがリリースノートに記載なし。Opus 5.5 / Fable では nit と pre-existing バグが**既定で非表示**という挙動変更を伴う）。**「changelog に新バージョンがない＝specs 更新不要」と結論しないこと**。変更が検出されたドキュメントは必ず本文を specs と突合する。
+
+> **llms.txt に載っているが specs 未収載のページを拾う**: 新バージョンがない回は、`llms.txt` の掲載ページと specs/ のカバレッジを突合して積み残しを消化する好機。`kb/update-history.md` の「次回以降の TODO」も毎回確認すること。
 
 判断基準:
 - 新機能の追加 → specs/の該当セクションに追記
