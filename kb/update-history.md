@@ -1,5 +1,53 @@
 # harness-harness 更新履歴
 
+## 2026-12-15 — 公式ドキュメント巡回
+
+### 巡回の前提
+
+前回巡回（2026-12-14）からの差分巡回。巡回対象 69 URL を全件再取得し、ハッシュ一致分をスキップした（一致 53 / 変化 16 / 失敗 0）。
+
+`kb/skills/_index.md` の `last_patrol` が 2026-12-13 で7日以内のため、**Phase 3.5（スキルエコシステム巡回）はスキップ**した。
+
+**今回の方法論上の収穫**: 「変化あり」と出た 16 件のうち **12 件は HTML ページでビルド ID 等により毎回ハッシュが動くノイズ**だった（`learn.chatgpt.com/docs/*`、GitHub の HTML ページ、`claude.com/plugins`、`skills.sh` 等）。これらは**ハッシュ差分では実変更を判定できない**ため、今回は `learn.chatgpt.com/docs/<page>.md` の **`.md` 版を取得して本文を精査**した。その結果、**前回「ノイズのみ」と判定した hooks / build-plugins に specs 未収載の事実が3点見つかった**。以後、これらのノイズページは `.md` 版本文での突合を前提とする（`developers.openai.com/codex/changelog.md` は 404 のため `learn.chatgpt.com` 側を使う）。
+
+### 検出結果
+
+**Claude Code: 新バージョンなし。** 最新安定版は **v2.1.346**（2026-12-11）のままで、公式 changelog ページ・GitHub CHANGELOG.md とも先頭エントリは変わらず。**code.claude.com 配下で変化したのは `code-review-local.md` の1件のみ**（他は全件バイト単位で同一）。ただしこの1ページから specs 未反映の事実が2点出た（下記）。
+
+**Codex CLI: 安定版 0.177.4（2026-12-12）のまま、新リリースなし。** GitHub プレリリースは 0.178.0-alpha.6（2026-12-14）まで進行したが安定版の動きはない。**CLI 側に仕様反映すべき変更はなし**。
+
+### 更新1: Claude `/code-review` の既定変更と `/eval-builder` 収載
+
+`code-review-local.md` の差分から、`specs/claude/skills-and-commands.md` と `specs/claude/changelog.md` を更新した。
+
+1. **`--include-nits` / `--include-pre-existing`（v2.1.339）** — **Claude Opus 5.5 と Fable モデルでは `max` 未満の effort で nit（軽微な指摘）と pre-existing バグが既定で非表示**になっており、これらのフラグで表示を戻す。既定の非表示はターミナルで有効、**v2.1.347 以降は `claude -p` と Agent SDK にも適用**。ただし **Claude がセキュリティ問題または `REVIEW.md` 違反と判定した指摘は常に表示**され、`claude -p` のテキスト / JSON 出力では `category` が `security` / `review-md` になる。**ハーネス観点では「レビューの指摘数が減った」原因としてこの既定変更をまず疑うべき**で、網羅性を要求する CI / スクリプトは両フラグの明示付与を検討する。リリース時の公式 changelog には記載がなく、ドキュメント側にのみ現れた事実である点に注意。
+2. **`/eval-builder`（public beta、v2.1.346+）を新規収載** — リポジトリの Git 履歴から「バグを混入させ後日修正した PR」を抽出してテストセット化し、**マージ当時の状態で `/code-review` を走らせて取りこぼしを可視化**、漏れたバグに `REVIEW.md` ルールを書いて再テストする3ステップを対話で進める。Claude Approvals のカスタム分類器のテストにも使える。要件は Claude サブスクリプション（**API キー不可**。`ANTHROPIC_API_KEY` があれば起動前に外す）、テレメトリ有効、バグ修正 / revert を含む履歴の**フルクローン**、コードレビュー eval では **Opus 5 以外のセッションモデル**、ネイティブ Windows では Git Bash。**HIPAA 有効組織では利用不可**。これは **2026-11-19 / 2026-12-13 の巡回で2回 TODO として積み残していた領域**であり、今回その一部を解消した（`approvals-*` / `pr-steward-*` / `ship-command*` は引き続き未収載）。
+
+あわせて、ローカルレビューの **`REVIEW.md` 参照のバージョン要件**（ルートは v2.1.333+、サブディレクトリは v2.1.334+）と、`--max-findings` が findings ツール経由では 32 件上限である点を同ファイルに明記した。
+
+### 更新2: Codex hooks / plugins の未収載事実3点
+
+`.md` 版本文の精査により、`specs/codex/configuration.md` の §6.9 と §7.3 相当部分を更新した。いずれも**新規変更ではなく積み残しの解消**である。
+
+1. **フックのバックグラウンド実行 `async = true`（§7 に追記）** — command ハンドラの完了を待たずに処理を続行する。入力・matcher・trust review・timeout・大容量出力の扱いは同期フックと同一（`timeout` は秒で既定 600、`Interrupt` のみ 1 秒 / 上限 3 秒で async でも同じ）。完了後の出力は**会話の次の安全な地点**で配送される（ターン進行中なら同ターンの次リクエスト、ターンが無ければ次のユーザーターンまで待ち、フック完了が新ターンを開始することはない）。制約は **1セッションあたり同時8件まで**、開始順と終了順は不一致、**セッション終了時に未完了分はキャンセルされ未配送の出力は破棄**、**`SessionEnd` は常に同期**。最重要の設計上の含意は、**バックグラウンドフックはブロック・承認・書き換えが一切できない**こと — ツールポリシー・権限判断・プロンプト拒否・ターン継続は必ず同期フックで書く。**Claude Code に同等の仕組みはなく Codex 固有**。
+2. **大容量フック出力の spilling と `additionalContextLimit`（§7 に追記）** — モデルに見せるフック出力は**1件あたり約 2,500 トークン**が上限で、超過すると全文が `<temp_dir>/hook_outputs/<session_id>/<uuid>.txt` に保存され、モデルには**先頭と末尾のプレビュー＋保存先パス**のみが渡る（この挙動が **spilling**）。`additionalContextLimit`（既定 2500、正の整数で変更、`0` で全文直渡し）は**マッチしたハンドラごとに独立評価**され、適用対象は `additionalContext` のみ（ツールフィードバックと継続プロンプトは既定のまま）。ハーネス設計上は、**複数フック / プラグインのコンテキストが積み上がってモデル性能を劣化させる**点と、**`0` は1つのフックがコンテキストウィンドウを食い尽くし得る**点が重要。また**出力がディスクに書かれるため、フック出力にシークレットや機微情報を返してはならない**。
+3. **プラグインのビジュアルエディタ（§6.9 に「既存プラグインの編集」を新設）** — 編集権限を持つ個人 / ワークスペースプラグイン（**退役した Custom GPTs からの移行分を含む**）を GUI で編集できる: 名前 / 説明の更新、**同梱スキルの追加・削除**、スキル instructions とファイルの編集。**保存＝アクセス権保有者全員への即時公開**である点が運用上の要注意事項で、共有プラグインは保存前にレビューし、保存後は意図した変更の反映と**残すつもりだったファイルが無傷であること**を確認する。会話による編集も併存。共有には `Share plugins`、ワークスペースディレクトリ掲載には `Publish plugins to workspace` 権限が必要で、**共有とインストールは別物**（受け手は管理者の代理インストールがなければ自分でインストールが要る）。不具合時は**インストール状況・プラグイン利用権限・app アクセスを別々に切り分ける**。
+
+### 次回以降の TODO
+
+1. **`approvals-*` / `pr-steward-*` / `ship-command*` を specs/ に取り込むか判断する**（`eval-builder` は今回収載済み。Claude Approvals は PR ゲーティングの新プロダクト領域でハーネス設計に影響し得る）
+2. `learn.chatgpt.com/docs/app-server.md`（約 130KB、Codex App Server プロトコル）の本文精査 — 今回は hooks / build-plugins を優先したため未実施。`Skills` / `Apps (connectors)` / `Approvals` セクションに specs 未収載の事実がある可能性がある
+
+### 更新ファイル
+
+- `specs/claude/skills-and-commands.md` — `/code-review` 行に `--include-nits` / `--include-pre-existing` と `REVIEW.md` バージョン要件を追記、`/eval-builder` 行を新設
+- `specs/claude/changelog.md` — v2.1.339 セクションにフラグ追加を追記、2026-12-15 巡回記録
+- `specs/codex/configuration.md` — §6.9 に「既存プラグインの編集」新設、§7 に `async` バックグラウンドフックと `additionalContextLimit` / spilling を追記
+- `specs/codex/changelog.md` — 2026-12-15 巡回記録
+- `kb/update-history.md` — 本エントリ
+
+---
+
 ## 2026-12-14 — 公式ドキュメント巡回
 
 ### 巡回の前提
