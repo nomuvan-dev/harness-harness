@@ -1,6 +1,6 @@
 # Claude Code Hooks 仕様書
 
-最終更新: 2026-11-22（巡回更新。スキルフックのライフサイクル明文化、managed PostToolUse の失敗呼び出し後実行、web-fetch サブエージェントの SubagentStart/Stop 制限を反映）
+最終更新: 2026-12-16（巡回更新。**`InstructionsLoaded` の AGENTS.md 直接読み込み時の挙動を訂正**（v2.1.346 以降は発火する）。v2.1.347 のフック関連修正3点も確認: `SessionStart` フックが `CLAUDE_ENV_FILE` へ追記する際に resume / compaction のたびに同じ行を重複追加し全 Bash コマンドが失敗し得た問題、`/clear` 後に `SessionStart` フックメッセージが出ない問題と `mcp_tool` フックのプレーンテキスト出力が Claude に届かない問題、プラグインの `InstructionsLoaded` フックが `claude -p` 起動時に走らない問題。また **`watchPaths` に巨大ディレクトリを指定すると入力が数秒固まる問題**も修正済み。以前の記録: 2026-11-22 スキルフックのライフサイクル明文化、managed PostToolUse の失敗呼び出し後実行、web-fetch サブエージェントの SubagentStart/Stop 制限）
 
 公式ドキュメント: https://code.claude.com/docs/en/hooks
 
@@ -567,7 +567,7 @@ v2.1.133 以降、ツール実行コンテキストを持つイベント（`PreT
 | `Notification` | `message`, `title`, `notification_type` |
 | `SubagentStart` | `agent_id`, `agent_type` |
 | `SubagentStop` | `stop_hook_active`, `agent_id`, `agent_type`, `agent_transcript_path`, `last_assistant_message`, `background_tasks`, `session_crons`（v2.1.145+）。**内部エージェントでも発火**（2026-09-22 ドキュメント改訂で明文化）: prompt suggestions や `/btw` 等の Claude Code 内部機能のエージェント完了時にも発火し、その場合 `agent_type` はセッション自身のエージェント名（`--agent` / `agent` 設定。未設定なら空文字列）。エージェントタイプを名指しする matcher は空 `agent_type` にマッチしない（matcher 省略 / `""` / `"*"` / 空文字にマッチする正規表現は発火する） |
-| `InstructionsLoaded` | `file_path`, `memory_type`, `load_reason`, `globs`(opt), `trigger_file_path`(opt), `parent_file_path`(opt)。**Project instructions 設定経由で AGENTS.md を直接読む場合（v2.1.277+）は発火しない**。CLAUDE.md が AGENTS.md をインポートする場合は `load_reason: include` で、symlink の場合は通常の CLAUDE.md ロードとして発火する |
+| `InstructionsLoaded` | `file_path`, `memory_type`, `load_reason`, `globs`(opt), `trigger_file_path`(opt), `parent_file_path`(opt)。**訂正（2026-12-16 巡回）: v2.1.346 以降は Project instructions 設定経由で AGENTS.md を直接読む場合も発火する**（v2.1.277〜v2.1.345 は発火しなかった。公式 hooks ページに「On v2.1.346 or later, the `InstructionsLoaded` event also fires when Claude reads `AGENTS.md` directly」が追記されたのを確認）。CLAUDE.md が AGENTS.md をインポートする場合は `load_reason: include` で、symlink の場合は通常の CLAUDE.md ロードとして発火する |
 | `CwdChanged` | `old_cwd`, `new_cwd`（従来記載の `cwd` のみではなく変更前後のパスを受け取る。2026-11-05 巡回で修正）。出力で `watchPaths`（絶対パス配列）を返すと FileChanged の動的監視リストを**置換**できる（空配列でクリア。matcher 由来のパスは常に監視） |
 | `DirectoryAdded` | `directory`（追加されたディレクトリの絶対パス）, `source`（`"slash_command"` / `"register_repo_root"`）。`slash_command` では `systemMessage` が次ターンのコンテキストとして Claude に届く（ユーザーには出ない）、`register_repo_root` ではデバッグログのみ（2026-11-05 巡回で反映） |
 | `FileChanged` | `file_path`, `event`（`"change"`=変更 / `"add"`=作成 / `"unlink"`=削除。従来記載の `change_type` (`created`/`modified`/`deleted`) は現行 docs に無く、フィールド名・値とも `event` 形式が正（2026-11-05 巡回で修正））。出力で `watchPaths` を返し監視リストを動的更新可能。matcher は「監視リストの構築（`\|` 区切りのリテラルファイル名）」と「発火フィルタ（basename に対する標準 matcher 規則）」の二役を持つ。ウォッチャーは何かがファイルを指名して初めて起動するため、動的パス用グループは matcher 省略にする（`"*"` はリテラル `*` というファイルを監視登録してしまう） |

@@ -3,7 +3,9 @@
 公式changelogを端的にまとめたもの。マイナーバグ修正は省略。
 公式: https://code.claude.com/docs/en/changelog
 
-最終更新: 2026-12-15（**新バージョンなし。最新安定版は v2.1.346 のまま**（公式 changelog ページ・GitHub CHANGELOG.md とも先頭エントリは 2.1.346〔2026-12-11〕）。**巡回対象 69 URL のうち code.claude.com 配下で変化したのは `code-review-local.md` の1件のみ**（他は全件バイト単位で同一）。この1ページから **specs 未反映の事実を2点確認し specs/claude/skills-and-commands.md に反映**: **(1) `/code-review --include-nits` / `--include-pre-existing`（v2.1.339）** — **Claude Opus 5.5 と Fable では `max` 未満の effort で nit と pre-existing バグが既定で非表示**になっており、既定非表示はターミナルに加え **v2.1.347 以降は `claude -p` / Agent SDK にも適用**される。ただしセキュリティ問題または `REVIEW.md` 違反と判定された指摘は常に表示され、`claude -p` 出力では `category` が `security` / `review-md` になる。**ハーネス観点では「レビューが静かになった」原因がこの既定変更である可能性を疑うべき**で、網羅的なレビューを回す CI / スクリプトは両フラグの明示付与を検討する、**(2) `/eval-builder`（public beta、v2.1.346+）** — 過去の PR から「バグ混入→後日修正」を抽出してテストセット化し、`/code-review` の取りこぼしを可視化して `REVIEW.md` ルールをチューニングするコマンド。**kb/update-history.md で2回 TODO として積み残されていた領域**を今回収載（要 Claude サブスクリプション／API キー不可、テレメトリ有効、フルクローン、Opus 5 以外のモデル、HIPAA 組織は不可）。あわせて **ローカルレビューの `REVIEW.md` 参照のバージョン要件**（ルートは v2.1.333+、サブディレクトリは v2.1.334+）を同ファイルに明記。**Claude Code 本体の changelog 更新は不要**（両事実とも既存バージョンのドキュメント追補であり新リリースではない）。前回2026-12-14の巡回要約は下記参照。）
+最終更新: 2026-12-16（**v2.1.347**（2026-12-14）を反映。ハーネス観点の目玉は **(1) `CLAUDE_CONFIG_DIR` の破壊的変更** — 設定すると **`~/.claude` の指示（CLAUDE.md / rules）が読み込まれなくなる**。残したい場合は新 config dir の `CLAUDE.md` に `@~/.claude/CLAUDE.md` を書き、`rules` を `~/.claude/rules` へリンクする（**グローバル指示を前提にした複数アカウント運用ハーネスは要修正**。memory.md ページは本巡回時点で未追随＝changelog 先行）、**(2) Bash 許可ルールの破壊的変更** — `Bash(rm *)` / `Bash(sed *)` 等の allow ルールが **`xargs` 経由で実行される同名コマンドをカバーしなくなった**（確認プロンプトになり `claude -p` では拒否）。あわせて **Agent SDK / GitHub Actions では、`$` やブラケット等のシェル構文を含む read-only Bash コマンドにもアプリの許可または `Bash` allow ルールが必要**になった、**(3) `rm` ガード新設** — macOS / Linux / WSL で**ホームディレクトリ・ディスク全体・トップレベルのシステムディレクトリの `rm` をスクリプト内からでも拒否**（セルフホストランナーと一時 config dir では無効）。Bazel 8 以前がユーザー権限で再ビルドする構成では `--action_env=PATH=<your PATH>` / `--host_action_env=PATH=<your PATH>` の設定が必要、**(4) MCP サーバー由来スキルがクラウドプロバイダに対応**（Bedrock / Claude Platform on AWS / Google Cloud Agent Platform / Claude Models on Google Cloud / Microsoft Foundry。管理者が managed settings で `disableDirectMcpSkills: false` を設定。`claude -p` では依然非対応。**今回あわせて specs/claude/mcp.md に §8.15 として MCP スキルの本格収載を実施**）、**(5) MCP タスクの適用範囲拡大**（フォーク内・VS Code / Desktop のサブエージェント内・両アプリの Bedrock / Vertex / Foundry）、**(6) `/code-review` の指摘ラベル変更** — セキュリティと `REVIEW.md` 由来の指摘にラベルが付き、**「Important」ラベルは廃止**（ラベルなし＝重要、という整理）。ターゲット省略時は Graphite / git-town スタックの**現在のブランチのみ**をレビュー、**(7) スキル / コマンドの `$N` 展開ルール変更** — **`$N` は1桁のみ**になり 10 番目以降は `$ARGUMENTS[10]` を使う（`$20` のような価格表記が引数で上書きされる問題の修正）。**大文字1〜2文字の直後の `$N`（例: `ID$1`）はリテラルのまま残る**、**(8) auto モードのブロック解除プロンプト新設**（Claude が停止したときに表示。ターミナルのコマンドは `ctrl+x y` で常に許可、`ctrl+x o` で1回だけ許可）、**(9) サブエージェント関連の重要修正** — **`report` / `summary` / `findings` / `analysis` で始まる `.md` ファイルをサブエージェントが書けなかった問題が修正**（調査レポートを書かせるハーネスの既知の落とし穴が解消）、`SessionStart` フックが `CLAUDE_ENV_FILE` へ追記する際に resume / compaction のたびに同じ行を重複追加し全 Bash コマンドが失敗し得た問題、`/clear` 後に `SessionStart` フックメッセージが出ない問題、プラグインの `InstructionsLoaded` フックが `claude -p` 起動時に走らない問題、`WebFetch` allow ルールがサブエージェント経由のページ取得をカバーせず auto モードが毎回レビューしていた問題、フックの `watchPaths` に巨大ディレクトリを指定すると入力が数秒固まる問題。ドキュメント側では **`InstructionsLoaded` が v2.1.346 以降 AGENTS.md の直接読み込みでも発火するよう変更**されていたため specs/claude/hooks.md の「発火しない」記述を訂正。Codex CLI は**新安定版なし**（0.177.4 のまま。プレリリースは 0.179.0-alpha.4〔2026-12-15〕まで進行）。前回2026-12-15の巡回要約は下記参照。）
+
+前回: 2026-12-15（**新バージョンなし。最新安定版は v2.1.346 のまま**（公式 changelog ページ・GitHub CHANGELOG.md とも先頭エントリは 2.1.346〔2026-12-11〕）。**巡回対象 69 URL のうち code.claude.com 配下で変化したのは `code-review-local.md` の1件のみ**（他は全件バイト単位で同一）。この1ページから **specs 未反映の事実を2点確認し specs/claude/skills-and-commands.md に反映**: **(1) `/code-review --include-nits` / `--include-pre-existing`（v2.1.339）** — **Claude Opus 5.5 と Fable では `max` 未満の effort で nit と pre-existing バグが既定で非表示**になっており、既定非表示はターミナルに加え **v2.1.347 以降は `claude -p` / Agent SDK にも適用**される。ただしセキュリティ問題または `REVIEW.md` 違反と判定された指摘は常に表示され、`claude -p` 出力では `category` が `security` / `review-md` になる。**ハーネス観点では「レビューが静かになった」原因がこの既定変更である可能性を疑うべき**で、網羅的なレビューを回す CI / スクリプトは両フラグの明示付与を検討する、**(2) `/eval-builder`（public beta、v2.1.346+）** — 過去の PR から「バグ混入→後日修正」を抽出してテストセット化し、`/code-review` の取りこぼしを可視化して `REVIEW.md` ルールをチューニングするコマンド。**kb/update-history.md で2回 TODO として積み残されていた領域**を今回収載（要 Claude サブスクリプション／API キー不可、テレメトリ有効、フルクローン、Opus 5 以外のモデル、HIPAA 組織は不可）。あわせて **ローカルレビューの `REVIEW.md` 参照のバージョン要件**（ルートは v2.1.333+、サブディレクトリは v2.1.334+）を同ファイルに明記。**Claude Code 本体の changelog 更新は不要**（両事実とも既存バージョンのドキュメント追補であり新リリースではない）。前回2026-12-14の巡回要約は下記参照。）
 
 前回: 2026-12-14（**新バージョンなし。最新安定版は v2.1.346 のまま**。GitHub の `anthropics/claude-code` CHANGELOG.md の先頭エントリも 2.1.346 で変わらず。**巡回対象の公式ドキュメント 69 URL のうち code.claude.com 配下は全件がバイト単位で前回と同一**（llms.txt / changelog / settings / settings-reference / skills / hooks / mcp / agent-teams / best-practices / sub-agents / tools-reference / plugins 配下 / mods 配下 / code-review 配下 / cloud-environments / claude-security ほか）。**specs/claude/ の更新は不要**。変更が出たのは Codex 側（learn.chatgpt.com）と GitHub / スキルディレクトリの各ページのみ。前回2026-12-13の巡回要約は下記参照。）
 
@@ -59,6 +61,86 @@
 
 前回: 2026-10-10（**v2.1.295**（2026-10-08）を反映。ハーネス観点では **(1) command / HTTP フックに `onFailure: "block"` 追加（フックが起動不可・タイムアウト・想定外 exit code の場合にアクションを通さずブロック＝ポリシーフックの fail-closed 化が可能に。従来は非ブロッキング扱いで素通り）**、**(2) サブエージェントの `skills` フィールドからのプリロードが最大32スキル・各1回に制限（Skill ツールがあれば残りは呼び出し可能）**、**(3) tool search 経由でモデルがロードする MCP ツール説明の切り詰めが 2,048→16,384 文字に拡大**、**(4) `CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS`（永続リトライ時の 429/529 待機の上限）**、**(5) `forceLoginMethod: "gateway"` / `forceLoginGatewayUrl` が managed settings なしのユーザー settings でも設定可能に**、**(6) OSC 7501（Program Status Protocol）対応（対応端末に作業中/入力待ち/完了を表示）**、**(7) 重要修正: `[1m]` モデルで context-1m beta を拒否するゲートウェイ/Bedrock/Vertex/Foundry 宛リクエストが全失敗する問題（beta なしで再送）、`claude -p` のテキスト出力がバックグラウンド作業による別ターン開始時に前のレスポンスを落とす問題、スキルの `allowed-tools` / `effort` が `-p` で落ちて Bash が拒否される問題、リモート MCP の長時間断後の未再接続/タイトループ再接続（バックオフ化・最大30秒）、Edit が mtime 不変のまま内容が変わったファイルを既読扱いする問題、複数行 JSON を出力する async フックの出力無視、Grep の `-l`/`-c`/`-r` フラグ付き呼び出し失敗**。Ctrl+C（アタッチ済みバックグラウンドセッションのアイドルプロンプト）は保留 `/loop` wakeup を残し2度押しでデタッチ・Esc で停止に変更。ドキュメント改訂: env-vars に `CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS` 収載（hooks ページの `onFailure` は本巡回時点で未収載＝changelog 先行）。Codex CLI は **0.162.0 安定版**（2026-10-08。managed worktree ツール、Command Center タスクピン留め、`/copy` トランスクリプトコピー、カスタムプロバイダの capability オーバーライド等。下記 specs/codex/changelog.md 参照）。前回2026-10-09の巡回要約は下記参照。）
 
+
+---
+
+## v2.1.347 (2026-12-14)
+
+改善7件・バグ修正62件。
+
+### 新機能
+
+- **`/eval-builder`**（paid Claude プランの beta）: 過去の PR で `/code-review` をテストし、`REVIEW.md` の変更が効くか確認する（v2.1.346 で追加、本バージョンで changelog に収載）
+- **auto モードがブロックしたアクションの解除プロンプト**: Claude がアクションなしで停止したときに表示。ターミナルのコマンドは `ctrl+x y` で常に許可、`ctrl+x o` で1回だけ許可
+- VS Code / バックグラウンドセッションで、会話を開始時と別のアカウント・組織で継続しようとした場合の確認プロンプト（段階的ロールアウト）
+- **macOS / Linux / WSL で `rm` のガード新設**: ホームディレクトリ・ディスク全体・トップレベルのシステムディレクトリの削除を**スクリプト内からでも拒否**。セルフホストランナーと一時 config dir では無効
+- API キー / Console アカウントでサインインしている場合も `/desktop` と `claude --desktop` が使えるように（`/desktop` はセッションを Claude Desktop にコピーする前に確認）
+- **デバイス管理経由の会社サインイン**: managed settings に `inferenceIdpOidc` と `ANTHROPIC_BASE_URL` を設定すると、`apiKeyHelper` スクリプトなしで IdP 経由サインインが可能
+- **MCP サーバー由来スキル（beta）がクラウドプロバイダに対応**: Bedrock / Vertex / Foundry 等で、管理者が managed settings の `disableDirectMcpSkills` を `false` にすると利用可（**`claude -p` では依然非対応**）
+- **MCP タスク（長時間実行ツール呼び出し）の適用範囲拡大**: フォーク内、VS Code / Claude Desktop のサブエージェント内、両アプリの Bedrock / Vertex / Foundry。`CLAUDE_CODE_DISABLE_MCP_TASKS=1` で無効化
+- Enterprise Admin Console のサインイン期限切れ7日前からの警告（起動時 / `claude -p` は stderr / `claude auth status` に日付表示）
+- OpenTelemetry の HTTP エクスポートにコレクタ到達不能時のリトライ追加。エンドポイントの IPv6 アドレスと `user:password@` もサポート
+- Claude の Artifact ツールにタイトル検索を追加
+- プラグインマーケットプレイス削除時 / `claude plugin prune` 実行時に、プラグインの保存済みオプション・シークレットを削除できない場合の警告
+- `/logout` / `claude auth logout` で、失効させられなかった MCP サーバーのログインを名指しする警告
+- Self-hosted runner: 再起動なしのシークレットローテーション（`--environment-secret-file` から新シークレットを取得）、Linux のメモリ逼迫警告と `/metrics` ゲージ2種、`GET /healthz` の `connected` / `last_error`
+- \[VSCode] 圧縮済み / 超長セッションで過去メッセージを戻す「Show older messages」ボタン、`claudeCode.transcriptWidth` 設定（narrow / medium / wide）、セッション履歴の Delete ボタン、プロンプトキャッシュの残り時間表示
+- \[Claude Code on the web] Team / Enterprise の Owner が個人のクラウド環境を無効化できる設定（組織共有環境でのみ新規セッション可）、複数ファイル一括送信時の「Download all」ボタン
+
+### 変更
+
+- **（破壊的）`CLAUDE_CONFIG_DIR` を設定すると `~/.claude` の指示が読み込まれなくなった**。残すには新 config dir の `CLAUDE.md` に `@~/.claude/CLAUDE.md` を書き、`rules` を `~/.claude/rules` へリンクする。**グローバル CLAUDE.md を前提にした複数アカウント運用ハーネスは要修正**
+- **（破壊的）TLS**: CA としてマークされていない、または別用途に限定された信頼ルート / 中間証明書を拒否するように。再発行して古いコピーを削除する
+- **（破壊的）`Bash(rm *)` / `Bash(sed *)` 等の allow ルールが `xargs` 経由で実行される同名コマンドをカバーしなくなった**（確認プロンプトになり `claude -p` では拒否）
+- **（破壊的）Agent SDK アプリと Claude Code GitHub Actions**: `$` やブラケット等のシェル構文を含む read-only Bash コマンドにも、アプリの許可または `Bash` allow ルールが必要に
+- プランモードが、意図が不明瞭な場合により頻繁に計画前の確認を取るように
+- `/remote-control <message>` が Remote Control を有効化してメッセージを送信するように（セッション名の変更は `/rename`）。無効化は `/remote-control off`
+- `claude remote-control --only-plugins claude-science`: root でも `--dangerously-skip-sandbox` 付きで使用可、ジョブスケジューラ環境では GPU について確認、ほとんどの更新で確認を求めなくなった
+- **大文字1〜2文字の直後に書かれた `$N`（例: `ID$1`）は、スキル / コマンド内でリテラルのまま残るように**。インデックス参照には `$ARGUMENTS[1]` を使う
+- `/logout` / `claude auth logout` が、可能な場合に最近使用したログインの失効を MCP サーバーへ要求（サーバーによっては他端末でもサインアウトされる）
+- **`/code-review`（ターゲット省略時）が Graphite / git-town スタックの現在のブランチのみをレビュー**するように。全体を見るには `/code-review origin/main...HEAD plus uncommitted changes`
+- **`/code-review` の指摘: セキュリティ / `REVIEW.md` 由来のものにラベルが付き、「Important」ラベルは廃止**（ラベルなしの指摘はすべて重要、という整理）
+- ゲートウェイ背後・Bedrock / Vertex / Foundry での原因不明な 400 エラーからの回復: 1回リトライ後、`/clear` までオプショナルな API 機能を無効化
+- Bedrock / Google Cloud / Claude apps gateway へのリクエストが beta ヘッダを1つ追加。プロキシが拒否する場合は通すか、`CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1` で全て落とす
+- カスタム base URL / ゲートウェイ / Bedrock / Vertex / Foundry の初回応答待ちが 5〜6 分から **5 分ちょうど**に。延ばすには `CLAUDE_STREAM_IDLE_TIMEOUT_MS` を引き上げる
+- Claude がコネクタ / Web から保存するファイル: サインイン時、macOS / Linux では本人のみ読取可、macOS / Windows ではダウンロード済みマークが付く
+- 新しい `rm` チェックのため Claude の `PATH` を変更。Bazel 8 以前がユーザー権限で再ビルドする構成では `--action_env=PATH=<your PATH>` / `--host_action_env=PATH=<your PATH>` を設定
+- OpenTelemetry の `claude_code.llm_request` スパン: `gen_ai.request.model` から `[1m]` タグが外れ、`gen_ai.response.id` がメッセージ ID に（失敗リクエストでは欠落）
+- ゲートウェイヒントヘッダ: tmux / iTerm2 ペインのチームメイトが `x-claude-code-request-class: main` ではなく `subagent` を送るように
+- mods のロード / リロード等のルーチン行をトランスクリプトに出さないように（失敗は引き続き表示）
+- Self-hosted runner: **（破壊的）** `--nested-model-access` とサーバー管理設定を使うセッション内で古い Claude Code を起動すると拒否される
+
+### 改善（抜粋）
+
+- `/effort` と `ultrathink` の Bedrock / Google Cloud / Claude apps gateway 対応改善: 新しいモデルでは effort 変更でプロンプトキャッシュを維持、`ultrathink` はそのターンを xhigh で実行
+- Bedrock / Vertex / Foundry およびテレメトリオフ時の読み取り改善: @-mention した短い PDF を開き、長いものは先頭10ページを読み、一度に最大500ファイルを検索
+- Bedrock / Vertex / Foundry およびテレメトリオフ時の compaction 改善: どのスキルが途中で切られたかを Claude に伝え、再ロードできるように
+- フルスクリーンモードのマウス操作、スクリーンリーダーモード（見出し / 引用の種別読み上げ、`/` `@` の候補数読み上げ）の改善
+- Windows: マップされたネットワークドライブ上のプロジェクトの起動時間を改善
+
+### バグ修正（抜粋）
+
+- **`report` / `summary` / `findings` / `analysis` で始まる名前の `.md` ファイルをサブエージェントが書けなかった問題を修正**（調査レポート生成ハーネスの既知の落とし穴が解消）
+- **`SessionStart` フックが `CLAUDE_ENV_FILE` に追記する際、resume / compaction のたびに同じ行を重複追加し、全 Bash コマンドが失敗し得た問題を修正**
+- `/clear` 後に `SessionStart` フックメッセージが表示されない問題、`mcp_tool` フックのプレーンテキスト出力が Claude に届かない問題、プラグインの `InstructionsLoaded` フックが `claude -p` 起動時に走らない問題を修正
+- **フックの `watchPaths` に巨大ディレクトリを指定すると入力が数秒固まる問題**（および非常に大きい keybindings ファイルでの起動時フリーズ）を修正
+- **`WebFetch` allow ルールがサブエージェント経由で読むページをカバーしない問題を修正**（auto モードが毎回レビューし、`Agent` への `ask` ルールがあると確認待ち、`claude -p` では失敗していた）
+- `/compact` 後、または新しいプロンプト直前の compaction 時に、Claude が「直前のタスクを続行し質問するな」と指示されていた問題を修正
+- auto モードがユーザーの発言を許可判断に反映しない問題（実行中サブエージェント宛、プロンプト / プランを拒否した場合、ゲートウェイ背後での Claude の質問への回答）を修正
+- **スキル / コマンド内の `$20` のような価格表記が引数で上書きされる問題を修正。`$N` は1桁のみになったため、10番目以降の引数には `$ARGUMENTS[10]` を使う**
+- 自分の `enabledPlugins` 設定にあるプラグインが未インストール時にロードされない問題、claude.ai プラグインが短い `claude -p` 実行でロードされない問題を修正
+- 管理者が `disableSideloadFlags` をサーバー管理設定から外した後も `--plugin-dir` / `--mcp-config` / `--agents` が拒否され続ける問題を修正
+- Claude が未読の保存済みメモリや、別セッションが `MEMORY.md` に追記した行を上書きする問題、セル ID のない Jupyter notebook で誤ったセルを削除 / 上書きする問題を修正
+- `/rewind` が削除済みメッセージの起動したエージェントを残す問題、使えるバックアップがないことを伝えない問題（`--rewind-files` は復元対象ゼロなら exit 1）を修正
+- 停止したサブエージェントが Claude アプリからの遅延メッセージで再起動する問題、サブエージェント / ツールが作業中に送った画像を開けない問題を修正
+- `/mcp` の Re-authenticate が一部サーバーでサインアウトを招く問題、HTTP サーバーの初回ツール一覧が切れた場合にセッション中ずっとツールが欠落する問題を修正
+- Esc で `/ultrareview` の起動をキャンセルしたはずが実際には実行・課金され得た問題を修正（停止するか、停止できなかった旨を表示）
+- ファイアウォール / プロキシ / 組織ポリシーによる 403 で `/login` を促していた問題、自動更新失敗の赤い行が残り続ける問題、`claude purge` が残すメモリを削除すると表示する問題を修正
+- Claude Code が worktree を作成した後、`core.hooksPath` が `~` 始まりだとリポジトリの git hooks が動かなくなる問題を修正
+- macOS: ワイルドカードの `Read` deny ルール設定時、ネットワーク / クラウドドライブでサンドボックスコマンドの起動に数分かかる問題（v2.1.346 のリグレッション）を修正
+- Linux: seccomp プロファイルが `personality` システムコールをブロックする環境での起動クラッシュを修正
+- Windows: Astrill VPN インストール時の起動クラッシュ、不可視の Explorer ウィンドウでフォルダ / リンクが開く問題を修正
+- \[VSCode] 提案 diff への編集が保存直後 / ファイル変更時に失われる問題、rewind でタイプ済み未保存テキストが消える問題、サブエージェントが fork / rewind 後に「No transcript found」になる問題など多数
 
 ---
 
