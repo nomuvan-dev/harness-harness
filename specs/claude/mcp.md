@@ -1,6 +1,6 @@
 # Claude Code MCP 仕様書
 
-最終更新: 2026-12-13（巡回更新。v2.1.331〜v2.1.346 を反映: **MCP サーバー由来スキル（beta、v2.1.332）**、**`claude mcp add --web`（v2.1.335）**、**`claude mcp get` の秘密値 redact（v2.1.346）**、**バックグラウンド MCP ツール結果 50,000 文字超のファイル退避と `anthropic/maxResultSizeChars`（v2.1.346）**、**MCP 接続共有の既定化相当の変更とフックへの `built_in` フィールド（v2.1.337）**、`allowedMcpServers` が Artifacts サーバーをブロックしなくなった変更（v2.1.337））
+最終更新: 2026-12-16（**MCP サーバー由来スキル（Skills over MCP）を §8.15 として本格収載**（従来は §1.1 に1行のみ）。v2.1.347 で**クラウドプロバイダ対応**（Bedrock / Claude Platform on AWS / Google Cloud Agent Platform / Claude Models on Google Cloud / Microsoft Foundry、管理者が `disableDirectMcpSkills: false` を設定）が追加されたのを機に、承認・権限ルール・セキュリティスキャン・利用可否・非対応構成・MCP スキルで無視されるフロントマター・プラグインスキルとの使い分け・トラブルシュートを一括で反映。**`claude -p` / GitHub Actions / Agent SDK は非対応**。MCP タスクはフォーク内・VS Code / Desktop のサブエージェント内・両アプリの Bedrock / Vertex / Foundry に拡大（v2.1.347）。以下は 2026-12-13 巡回時の記録。v2.1.331〜v2.1.346 を反映: **MCP サーバー由来スキル（beta、v2.1.332）**、**`claude mcp add --web`（v2.1.335）**、**`claude mcp get` の秘密値 redact（v2.1.346）**、**バックグラウンド MCP ツール結果 50,000 文字超のファイル退避と `anthropic/maxResultSizeChars`（v2.1.346）**、**MCP 接続共有の既定化相当の変更とフックへの `built_in` フィールド（v2.1.337）**、`allowedMcpServers` が Artifacts サーバーをブロックしなくなった変更（v2.1.337））
 
 前回: 2026-11-22（巡回更新。MCPタスクのクラウドセッション対応とサーバー実装者向け ttlMs / pollIntervalMs 推奨を反映）
 
@@ -548,6 +548,94 @@ MCP サーバー自身がレポートエクスポートやビルドのような�
 - **トークンエンドポイントの HTTPS 必須（2026-10 ドキュメント改訂で明文化）**: OAuth 資格情報は HTTPS、または `localhost` / `127.0.0.1` / `::1` のトークンエンドポイントにのみ送信される。LAN 上のデバイス等、それ以外の平文 `http://` エンドポイントへのサインインは `Refusing to send credentials to non-https token endpoint` で失敗する
 - **クライアントシークレットはサーバー追加時にのみ設定可能**（2026-09-13 リファレンス改訂で明文化）: `claude mcp login` や `/mcp` からの認証時は保存済みシークレットが使われ、プロンプトも `MCP_CLIENT_SECRET` の読み取りも行われない。後からシークレットを追加・変更するには `claude mcp remove <name>` してから `--client-secret` と同じ `--scope` で再追加する
 - **エラーメッセージの `${VAR}` 展開抑止（v2.1.268）**: `/mcp`・`claude mcp list`/`get`・ログインエラーが `${VAR}` から解決したシークレットを表示しないようになった。接続失敗メッセージに付くオリジンも、local / project / user / managed スコープでは設定に書かれたままのホスト表記（`${VAR}` 未展開）で表示される
+
+### 8.15 MCP サーバー由来のスキル（Skills over MCP、public beta、v2.1.331+）
+
+**2026-12-16 巡回で本格収載**（それまで §1.1 に1行の言及のみだった）。MCP サーバーがツールと並べて[スキル](https://code.claude.com/docs/en/skills)を配信できる仕組み。claude.ai コネクタ・自分で追加したサーバー・プラグイン提供サーバーのいずれでも動作する。サーバー側は MCP の [Skills extension](https://modelcontextprotocol.io/extensions/skills/overview) を実装する。
+
+**ハーネス観点の要点**: ファイルを各リポジトリに置かずに組織共通スキルを配れる一方、**サーバーの信頼性がそのままスキルの信頼性になる**（スキルは Claude にコードを実行させ得るうえ、サーバーはいつでもスキルを差し替えられる）。信頼できるサーバーだけを追加すること。
+
+#### 8.15.1 名前と呼び出し
+
+- スキル名は **`<server>:<skill>`**。`/` メニュー（ターミナル / VS Code / Desktop の Code タブ）や `/skills` に現れ、`/docs:pdf report.pdf` のようにコマンドとして直接実行できる
+- コネクタ / プラグイン由来はプレフィックスが付く（コネクタ `Docs` → `claude_ai_Docs:pdf`、`my-plugin` の `docs` サーバー → `plugin_my-plugin_docs:pdf`）。`<server>` 部分では `-` 以外の記号とスペースが `_` に変換される
+
+#### 8.15.2 承認と権限ルール
+
+- **auto モード**: 分類器がスキルを読まずに判断し、ほとんどのプロンプトを置き換える。**Manual / `acceptEdits` モードではプロンプトが出る**。ターミナルでは **Allow this version** を選ぶと、スキルのファイルが変わるまでプロンプトと分類器をスキップ（取り消しは `/permissions` で該当ルールを削除）
+- `ask` ルールまたは組織設定の **Restrict to Always ask** がある場合、**auto / plan / `bypassPermissions` モードでも毎回承認が必要**になる
+- ローカルセッションでユーザーが自分でスキルのコマンドを打つ場合は承認不要（Remote Control 経由は対応構成の確認が必要。v2.1.332+ ではコマンド送信も可能で、その場合は Claude がロードする場合と同じ承認が要る）
+
+権限ルール例（サーバー名 `docs`）:
+
+| 目的 | 追加先 | ルール |
+|:--|:--|:--|
+| そのサーバーのスキルを全ブロック（打鍵コマンド含む） | `deny` | `Skill(mcp__docs__*)` |
+| `pdf` スキルのみブロック | `deny` | `Skill(docs:pdf)` |
+| スキルもツールもブロック | `deny` | `mcp__docs` |
+| ロードのたびに確認 | `ask` | `Skill(mcp__docs__*)` |
+| 全バージョンを事前承認 | `allow` | `Skill(mcp__docs__*)` |
+
+- **`allow` ルールは user / managed settings に置く**。user / local スコープで追加したサーバーと managed サーバーには効くが、**コネクタ・`.mcp.json` サーバー・プラグインサーバーには効かない**。`Skill(mcp__docs__*)` 形式は v2.1.331+
+- `deny` ルールがあっても通常の[リソース読み取り](#812-mcp-リソース)は許可される。許可済みスキルの補助ファイル読み取りも含めて止めるには `ReadMcpResourceTool` を deny する
+
+#### 8.15.3 セキュリティスキャン
+
+Anthropic がスキャンするのは一部コネクタのみで、スキャン通過後にバージョンがロードされる:
+
+- claude.ai で追加したサードパーティ [Directory](https://claude.ai/directory) コネクタ
+- カスタムコネクタ（Enterprise 組織が **Plugin security scanning** / **Skill and plugin security scanning** を有効にしている間）
+
+**それ以外のコネクタ・サーバー（`claude mcp add` で追加した Directory サーバーを含む）はスキャンされない。**
+
+スキャン対象スキルの制限: **16 MiB / 512 ファイル**、`.zip` アーカイブや `.DS_Store` 等のシステムファイルを含むスキルはロードされない、コンパイル済み / minify されたコードや開けないアーカイブがあるとスキャンに落ちることがある。画像 / フォント / 音声動画 / 一般的な lock ファイルはスキャンをスキップ可能。**1サーバーあたり最大100スキル**。
+
+#### 8.15.4 利用可否（ハーネス設計時の確認事項）
+
+- **オン**: Pro / Max / Ultra プランの `/login`、API キー、Console ログイン、Pro〜Enterprise の long-lived token（ただしこれらのサインインでは claude.ai コネクタがロードされないため、使えるのは他の MCP サーバーのスキルのみ）
+- **組織が有効化するまでオフ**: Team / Enterprise プランの `/login`、クラウドプロバイダ
+- 必要モデル: Fable 系、または Claude Opus 4.8 / Sonnet 5 / Haiku 5.5 以降
+- クラウドプロバイダ利用時を除き、**Anthropic への直接接続と feature flag 取得の有効化が必要**
+- **非対応構成**:
+  - セッション: **`claude -p`**、`claude remote-control` サーバーモード、**GitHub Actions**、**Agent SDK**
+  - クラウドセッション: `claude --cloud` / Slack 起動、スケジュールタスク、claude.ai プロジェクトスレッド、セルフホスト環境
+  - Desktop のサーバー: クラウドセッション外の claude.ai コネクタ、Desktop 拡張、`claude_desktop_config.json` 由来サーバー
+  - 接続: カスタム `ANTHROPIC_BASE_URL`、`apiKeyHelper`、`ANTHROPIC_AUTH_TOKEN`
+  - コンプライアンス設定: HIPAA / zero data retention 等（コネクタでは顧客管理暗号鍵も該当）。API キー / Console / long-lived token では、顧客管理暗号鍵または product feedback 無効もオフ条件
+- 対応サーフェス: VS Code 拡張、Desktop で起動したローカルセッション、ターミナル（JetBrains IDE 内を含む）、claude.ai/code / Desktop / モバイルから起動したクラウドセッション
+
+#### 8.15.5 組織での有効化
+
+- **コネクタ**: Owner が **Organization settings > Connectors** の **Skills over MCP** を有効化（組織の **Plugins and skills** 設定もオンである必要）
+- **その他のサーバー（プラグインサーバー含む）**: managed settings の [`disableDirectMcpSkills`](https://code.claude.com/docs/en/settings-reference#disabledirectmcpskills) を、使用している**最上位の admin ソース**で `false` にする。クラウドセッション向けにはサーバー管理設定に置く。HKCU レジストリの `false` は無視される
+- **クラウドプロバイダ（v2.1.347+、2026-12-16 巡回で反映）**: 対応は **Amazon Bedrock / Claude Platform on AWS / Google Cloud Agent Platform / Claude Models on Google Cloud（Anthropic managed）/ Microsoft Foundry**。クラウドプロバイダセッションに届く最上位 admin ソースで `disableDirectMcpSkills: false` を設定する（Team / Enterprise 向けに既に `false` ならクラウドプロバイダでも有効になる）。注意点:
+  - **エンドポイント**: Claude apps gateway 経由、または `ANTHROPIC_BEDROCK_BASE_URL` 等がプロキシ / LLM gateway を指す場合は**スキルはオフのまま**
+  - **コンプライアンス**: クラウドプロバイダ上では Claude Code は Anthropic 組織側のコンプライアンス設定をチェックしない（HIPAA / ZDR 要件の可否は管理者判断）
+- **制限する場合**: コネクタ単位では **Default restriction for unconfigured tools** を **Restrict to Always ask** / **Restrict to Blocked** に変更（未設定ツールも同時に制限される。per-tool 制御はスキルに効かない）。管理デバイスで個人プラン / API キー / token サインインされる可能性があるため、オフにしたい場合は managed settings / MDM で `disableDirectMcpSkills: true` と `disableClaudeAiConnectors: true` を設定する
+
+#### 8.15.6 MCP スキルで使えない機能（プラグインスキルとの使い分け）
+
+サーバーがコンテンツを供給するため、ローカルスキルの次の機能は**無視される**:
+
+- フロントマター: `allowed-tools` / `disallowed-tools` / `hooks` / `model` / `effort` / `context` / `agent` / `background` / `shell` / `paths` / `metadata`
+- `` !`command` `` による動的コンテキスト注入、`@` ファイル参照、`${CLAUDE_PROJECT_DIR}` / `${CLAUDE_SESSION_ID}` の置換
+
+**使い分け**: 全ユーザーで同一内容のスキルは**プラグイン**に、ユーザーのアカウント（組織 / ロール / 設定）に依存して内容が変わるスキルは**サーバー**に置く。**両方に同じスキルを置くと二重に現れる**（`my-plugin:pdf` と `docs:pdf`）ので、どちらか一方にする。スキルの補助ファイルは MCP リソースとして読まれ、サーバーは各ファイルを SHA-256 ダイジェスト付きで列挙する必要がある。
+
+#### 8.15.7 トラブルシュート
+
+| 症状 | 対処 |
+|:--|:--|
+| `/status` の **Features** 行に `DISABLE_TELEMETRY` 等の変数名が出る | その変数を解除して feature flag 取得を有効化し再起動 |
+| `Unknown command`、またはコマンドがテキスト扱いされる | もう一度送信する |
+| `Claude Code could not read whether your organization limits this connector` | Claude Code を再起動 |
+| `scan of this skill has no result yet` | 1分後・15分後に再試行。なお出る場合は `.zip` 同梱等をコネクタ提供者に確認 |
+| `scan stopped this version` | コネクタ提供者に連絡 |
+| ツールは出るがスキルが出ない | 提供者に Claude Code へスキルを配信しているか確認（beta 期間中、Anthropic が一部コネクタでスキルをオフにしている） |
+| `/mcp` に **Protocol** 行が出ない | MCP revision **2026-07-28 以降**を HTTP / stdio で満たしているか確認。stdio サーバーの起動が3秒超なら `npx` をやめて実体コマンドにし **Reconnect** |
+| v2.1.331 で **Protocol** 行はあるが **View skills** がない | v2.1.332 以降に更新 |
+
+> 参考: `anthropic-skills` という名前のサーバーのプロンプトは表示されない（claude.ai 同期スキル用の予約名。§8.3 参照）。
 
 ---
 

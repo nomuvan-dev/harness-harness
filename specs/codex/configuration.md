@@ -1,6 +1,6 @@
 # OpenAI Codex CLI 設定仕様
 
-最終更新: 2026-12-13（巡回更新。0.172.0〜0.177.3 を反映: **同期フックの `onFailure: block`（0.173.0）**、**Agent Plugins が `plugin.json` でフックを宣言可能に（0.175.0）**、**`features.daemon_updates = false` による管理者のデーモン更新ブロック（0.173.0）**、**`tui.max_conversation_width`（0.175.0）**、**`config_server.oauth` の自動発見（0.173.0）**、**connected app ツールごとの承認 reviewer（0.172.0）**、**`code_mode_host_grpc` の非推奨化（0.172.0）**、MCP 接続共有の既定化（0.173.0）。**破壊的: `-c` / `--config` の非推奨化（0.175.0）** は commands.md 参照）
+最終更新: 2026-12-16（巡回更新。**プラグイン同梱フックの2点を追補**（公式 hooks ドキュメント本文と突合）: ①**プラグイン更新で同梱スクリプトの中身が変われば、フック定義が同一でも再レビューが要求される**、②マニフェストの `hooks` エントリは `./` 始まりのパス / パス配列 / インライン hooks オブジェクト / その配列のいずれでもよく、**定義した場合は既定の `hooks/hooks.json` ではなくマニフェストのエントリが使われる**。Codex CLI の新安定版はなし（0.177.4 のまま）。以下は 2026-12-13 巡回時の記録。0.172.0〜0.177.3 を反映: **同期フックの `onFailure: block`（0.173.0）**、**Agent Plugins が `plugin.json` でフックを宣言可能に（0.175.0）**、**`features.daemon_updates = false` による管理者のデーモン更新ブロック（0.173.0）**、**`tui.max_conversation_width`（0.175.0）**、**`config_server.oauth` の自動発見（0.173.0）**、**connected app ツールごとの承認 reviewer（0.172.0）**、**`code_mode_host_grpc` の非推奨化（0.172.0）**、MCP 接続共有の既定化（0.173.0）。**破壊的: `-c` / `--config` の非推奨化（0.175.0）** は commands.md 参照）
 
 前回: 2026-09-24（巡回更新。0.156.0 の worktree サポートのデフォルト有効化と `friendly` / `pragmatic` personality 設定の非推奨明文化を反映）
 
@@ -732,7 +732,7 @@ matcher = "shell"
 
 > 一部の特殊ツール経路は既定のフック経路をオプトアウトできるため、公式はツールフックを「ガードレールであって完全な enforcement 境界ではない」と位置づけている。厳密なワイヤフォーマットは [codex-rs/hooks/schema/generated](https://github.com/openai/codex/tree/main/codex-rs/hooks/schema/generated) の生成スキーマを参照（main ブランチには未リリースのフィールドが含まれうる）。
 
-**プラグインバンドル hooks の環境変数**: プラグイン由来のフックコマンドには `PLUGIN_ROOT`（インストール済みプラグインルート）と `PLUGIN_DATA`（プラグインの書き込み可能データディレクトリ）が渡される。Claude Code のプラグインフックとの互換のため **`CLAUDE_PLUGIN_ROOT` / `CLAUDE_PLUGIN_DATA` も同時に設定される**（Claude⇔Codex でフックスクリプトを共用しやすい）。マニフェストの hooks パスはプラグインルート相対で、ルート外は不可。インストール／有効化しただけではフックは信頼されず、レビューして信頼するまでスキップされる。
+**プラグインバンドル hooks の環境変数**: プラグイン由来のフックコマンドには `PLUGIN_ROOT`（インストール済みプラグインルート）と `PLUGIN_DATA`（プラグインの書き込み可能データディレクトリ）が渡される。Claude Code のプラグインフックとの互換のため **`CLAUDE_PLUGIN_ROOT` / `CLAUDE_PLUGIN_DATA` も同時に設定される**（Claude⇔Codex でフックスクリプトを共用しやすい）。マニフェストの hooks パスはプラグインルート相対で、ルート外は不可。インストール／有効化しただけではフックは信頼されず、レビューして信頼するまでスキップされる（CLI は `/hooks`、デスクトップアプリは composer の **Review hooks** または **Settings > Hooks**）。**プラグイン更新で同梱スクリプトの中身が変わった場合は、フック定義が同一でも再レビューが要求される**（2026-12-16 巡回で反映）。マニフェストの `hooks` エントリは **`./` 始まりのパス / そのパスの配列 / インラインの hooks オブジェクト / インラインオブジェクトの配列**のいずれでもよく、**`hooks` を定義した場合は既定の `hooks/hooks.json` の代わりにマニフェストのエントリが使われる**。
 
 **`onFailure: "block"`（0.173.0+、2026-12-13 巡回で反映）**: 対応する**同期**のコマンド / MCP ツールハンドラに `onFailure = "block"` を設定すると、**`PreToolUse` 検査が失敗した時点でツールの実行を止められる**。これにより Claude Code の `PreToolUse` ブロックに相当するガード機構が Codex 側にも揃った。既定（`onFailure` 省略時）はフック失敗でもツールを通すため、**ガードを強制したいハーネスでは明示的に `block` を書くこと**。
 

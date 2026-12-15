@@ -1,6 +1,6 @@
 # Claude Code ツール仕様書
 
-最終更新: 2026-11-22（巡回更新。v2.1.330 時点: tools-reference の WebFetch 節全面改稿に伴い「web-fetch サブエージェント」を新設反映）
+最終更新: 2026-12-16（巡回更新。**v2.1.347 の Bash 権限まわりの破壊的変更2点と `rm` ガード新設を §3.1 に反映**: ①`xargs` 経由で実行されるコマンドが `Bash(rm *)` 等の allow ルールの対象外に、②Agent SDK / GitHub Actions ではシェル構文を含む read-only Bash コマンドにも許可が必要に、③macOS / Linux / WSL でホーム・ディスク全体・トップレベルシステムディレクトリの `rm` をスクリプト内からでも拒否。あわせて **`WebFetch` allow ルールがサブエージェント経由のページ取得をカバーしない問題が修正**（従来は auto モードが毎回レビューし、`Agent` への `ask` ルールで確認待ち・`claude -p` では失敗していた）。以前の記録: 2026-11-22 v2.1.330 時点の tools-reference WebFetch 節全面改稿に伴う「web-fetch サブエージェント」新設反映）
 
 公式ドキュメント: https://code.claude.com/docs/en/tools-reference
 
@@ -105,6 +105,10 @@ Claude Code の組み込みツール一覧。**ここに書かれたツール名
 - バックグラウンド化: `run_in_background: true`。タイムアウトに達したコマンドも自動でバックグラウンドへ移される。ただし **`sleep` 始まりのコマンド**は自動バックグラウンド化されず停止される（2026-09-13 時点のリファレンス改訂で、以前記載されていた「`git` を含む」「完全にパースできない複合コマンド」の除外条件は削除され、`sleep` のみになった）。**v2.1.285 以降はバックグラウンドコマンドにも時間制限が適用**され、`timeout`（既定30分・最大2時間）に達すると停止し Claude に通知される（Bash / PowerShell 共通）。**v2.1.288 以降、この時間制限は無人セッション（`-p` / Agent SDK / CI / クラウド）限定**になり、ローカルの端末・デスクトップアプリ・VS Code セッションには制限がない（v2.1.288 より前は全セッションに適用）。制限はバックグラウンドに入った時点から起算され、フォアグラウンドから移行したコマンド（タイムアウト移行等）は移行時点から30分。`BASH_DEFAULT_TIMEOUT_MS` を 1800000（30分）超に設定すると既定を、`BASH_MAX_TIMEOUT_MS` を 7200000（2時間）超に設定すると最大を引き上げられる（どちらも短縮は不可。2026-10-02 巡回で tools-reference に詳細節化を確認）。`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` または bare モードで自動バックグラウンド化自体を無効化できる（タイムアウト到達コマンドは停止）。テキストプロンプトの `-p` 実行では既定・移行時とも**10分**（`--input-format stream-json` なら30分）。バックグラウンドへ移されたコマンド内の `cd` / `pushd` / `popd` / `chdir` は**持ち越されず**、結果に `Session cwd remains <dir>` が明記される（2026-11-03 ドキュメント改訂で確認）
 - Linux / WSL では `CLAUDE_CODE_TOOL_MEMORY_LIMIT`（例 `4G`）で Bash / PowerShell、および **v2.1.246 以降は Monitor** ツールコマンド全体のメモリ上限を cgroup で設定できる。**セッション内の全コマンド合算**で、値変更の反映には再起動が必要（v2.1.246 より前は Monitor は上限外）
 - v2.1.246 以降、`CLAUDE_CODE_TOOL_MEMORY_CGROUP_EXCLUDE` で Claude Code が起動する他種別のプロセス（`mcp` / `lsp` / `hooks` / `plugin` / `helper` / `agent`）も同じ上限の対象にできる。列挙した種別が**除外**され、それ以外は上限対象。`none` で全種別対象、`all-new` で Bash / PowerShell / Monitor のみ対象。未設定時の対象集合はサーバー配信の構成に従って変動する。権限ゲート系フック（およびそれが呼ぶ MCP サーバー）は常に除外される
+
+- **（破壊的、v2.1.347、2026-12-16 巡回で反映）`xargs` 経由で実行されるコマンドは allow ルールの対象外になった**: `Bash(rm *)` / `Bash(sed *)` のような allow ルールは、`xargs` がそのコマンドを起動する場合をカバーしなくなり、**確認プロンプトになる（`claude -p` では拒否）**。パイプラインで一括処理させる前提の allow ルールは機能しなくなるため、ハーネス側では `xargs` を使わない形に書き換えるか、`Bash(xargs *)` 側を明示的に扱う設計へ見直す
+- **（破壊的、v2.1.347）Agent SDK アプリと Claude Code GitHub Actions では、`$` やブラケット等のシェル構文を含む read-only Bash コマンドにも、アプリの許可または `Bash` allow ルールが必要**になった。従来 read-only 判定で素通りしていた `grep "$(...)"` 形式のコマンドが止まり得る
+- **（v2.1.347）`rm` のガード新設**: macOS / Linux / WSL で、**ホームディレクトリ・ディスク全体・トップレベルのシステムディレクトリを対象とする `rm` を、スクリプト内から実行された場合でも拒否**する。セルフホストランナーと一時 config dir 使用時は無効。このチェックのため Claude の `PATH` が変更されており、**Bazel 8 以前がユーザー権限で再ビルドする構成では `--action_env=PATH=<your PATH>` と `--host_action_env=PATH=<your PATH>` の設定が必要**
 
 ### 3.2 PowerShell
 

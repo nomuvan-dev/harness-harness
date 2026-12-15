@@ -1,5 +1,62 @@
 # harness-harness 更新履歴
 
+## 2026-12-16 — 公式ドキュメント巡回
+
+### 巡回の前提
+
+前回巡回（2026-12-15）からの差分巡回。Claude Code 側 57 URL ＋ Codex 側 `.md` 4 URL ＋ GitHub リリース API を取得。`kb/skills/_index.md` の `last_patrol` が 2026-12-13（3日前）のため、**Phase 3.5（スキルエコシステム巡回）はスキップ**した。
+
+**今回は前回までと違い、`.md` を返す code.claude.com 配下で実変更が大量に出た回**（`changelog.md` / `llms.txt` / `settings-reference.md` / `skills.md` / `mcp.md` / `commands.md` / `env-vars.md` / `managed-settings.md` / `model-config.md` / `plugins.md` / `sandboxing.md` / `tools-reference.md` / `workflows.md` / `agent-teams.md` ほか計 22 件）。原因は **v2.1.347（2026-12-14）のリリース**で、changelog に 62 件のバグ修正を含む大型リリースだった。
+
+### Claude Code: v2.1.347（2026-12-14）を反映
+
+ハーネス観点で影響が大きいもの:
+
+1. **（破壊的）`CLAUDE_CONFIG_DIR` 設定時に `~/.claude` の指示が読み込まれなくなった** — 残すには新 config dir の `CLAUDE.md` に `@~/.claude/CLAUDE.md` を書き、`rules` を `~/.claude/rules` にリンクする。**グローバル CLAUDE.md（思想・行動規則）が暗黙に効くことを前提にした複数アカウント / 複数プロファイル運用は無言で指示が欠落する**。公式 memory.md ページは本巡回時点で未追随＝changelog 先行
+2. **（破壊的）`Bash(rm *)` / `Bash(sed *)` 等の allow ルールが `xargs` 経由実行をカバーしなくなった**（確認プロンプト化、`claude -p` では拒否）。あわせて **Agent SDK / GitHub Actions ではシェル構文（`$`・ブラケット等）を含む read-only Bash コマンドにも許可が必要**に
+3. **`rm` ガード新設** — macOS / Linux / WSL でホーム・ディスク全体・トップレベルシステムディレクトリの `rm` をスクリプト内からでも拒否。Bazel 8 以前の構成では `--action_env=PATH=` / `--host_action_env=PATH=` の設定が必要
+4. **MCP サーバー由来スキルがクラウドプロバイダ対応**（管理者が `disableDirectMcpSkills: false`）。`claude -p` / GitHub Actions / Agent SDK は依然非対応
+5. **`/code-review` の指摘ラベル変更** — セキュリティ / `REVIEW.md` 由来にラベル、**「Important」ラベル廃止**。ターゲット省略時は Graphite / git-town スタックの**現在のブランチのみ**
+6. **`$N` 展開ルール変更** — **1桁のみ**になり 10 番目以降は `$ARGUMENTS[10]`。**大文字1〜2文字直後の `$N`（`ID$1` 等）はリテラル**。`$20` 等の価格表記が引数で上書きされる問題の修正に伴う
+7. **サブエージェントが `report` / `summary` / `findings` / `analysis` で始まる `.md` を書けなかった問題が修正** — 調査レポート生成ハーネスの既知の落とし穴が解消
+8. **`SessionStart` フックが `CLAUDE_ENV_FILE` へ追記する際、resume / compaction のたびに同じ行を重複追加し全 Bash コマンドが失敗し得た問題が修正**。フックの `watchPaths` に巨大ディレクトリを指定すると入力が数秒固まる問題も修正
+9. **`WebFetch` allow ルールがサブエージェント経由のページ取得をカバーしない問題が修正**
+
+### 積み残しの解消: MCP サーバー由来スキルの本格収載
+
+v2.1.347 のクラウドプロバイダ対応を機に、**これまで specs/claude/mcp.md に1行しかなかった「Skills over MCP」を §8.15 として本格収載**した（名前解決、承認と権限ルール表、セキュリティスキャンの対象 / 非対象とサイズ制限、利用可否と**非対応構成の一覧**、組織での有効化手順、**MCP スキルで無視されるフロントマター一覧**、プラグインスキルとの使い分け、トラブルシュート表）。`claude -p` / GitHub Actions / Agent SDK 非対応は、CI でスキル配信に依存する設計の可否に直結する。
+
+### 訂正1点
+
+- **`InstructionsLoaded` フックは v2.1.346 以降、Project instructions 設定経由の AGENTS.md 直接読み込みでも発火する**。specs/claude/hooks.md は「発火しない（v2.1.277+）」と記載していたため訂正した
+
+### Codex CLI
+
+**新安定版なし（0.177.4 のまま）**。プレリリースは 0.179.0-alpha.4（2026-12-15）まで進行。`.md` 版で hooks / build-plugins を精査し、**プラグイン同梱フックについて specs 未収載の事実2点**を反映（プラグイン更新でスクリプト内容が変わると再レビュー要求、マニフェスト `hooks` エントリの受理形式と既定 `hooks/hooks.json` の上書き）。
+
+### 方法論メモ
+
+- **`.md` が存在しないページがある**: `learn.chatgpt.com/docs/skills.md` と `config.md` は 404（hooks / build-plugins / app-server は取得可）。HTML からの本文抽出が必要
+- **`.patrol-cache/pages/` は引き続き差分の根拠にできない**（更新が追従しておらず、HTML ページはクライアント描画で本文を含まない）。差分の正は `url-metadata.json` のハッシュ、本文判断は「今回取得した `.md` 版 vs specs/ の記述」
+
+### 次回以降の TODO
+
+1. **`learn.chatgpt.com/docs/app-server.md`（約 132KB、Codex App Server プロトコル）の本文精査** — 2回連続で後回しにしている。`Skills` / `Apps (connectors)` / `Approvals` セクションに specs 未収載の事実がある可能性
+2. **`approvals-*` / `pr-steward-*` / `ship-command*` を specs/ に取り込むか判断する**（Claude Approvals は PR ゲーティングの新プロダクト領域でハーネス設計に影響し得る）
+3. **今回ハッシュが動いた残りのページの精査** — `workflows.md` / `agent-teams.md` / `sandboxing.md` / `plugins.md` / `model-config.md` / `tools-reference.md` / `code-mode.md` は v2.1.347 由来の小改訂と推定して深掘りを見送った。見出し一覧に新設セクションがないことは確認済み
+
+### 更新ファイル
+
+- `specs/claude/changelog.md` — v2.1.347 セクション新設、2026-12-16 巡回記録
+- `specs/claude/mcp.md` — §8.15「MCP サーバー由来のスキル（Skills over MCP）」を新設
+- `specs/claude/configuration.md` — §1.1 に `CLAUDE_CONFIG_DIR` 破壊的変更の警告ブロック、§2.3 に `disableDirectMcpSkills` / `inferenceIdpOidc`
+- `specs/claude/tools.md` — §3.1 に `xargs` / Agent SDK の Bash 許可変更と `rm` ガード
+- `specs/claude/skills-and-commands.md` — `$N` 展開ルール、リテラル `$` のエスケープ、`/code-review` のラベル / スタック挙動、MCP スキルで無視される機能
+- `specs/claude/hooks.md` — `InstructionsLoaded` の AGENTS.md 挙動を訂正
+- `specs/codex/configuration.md` — プラグイン同梱フックの再レビューとマニフェスト `hooks` 形式
+- `specs/codex/changelog.md` — 2026-12-16 巡回記録
+- `kb/update-history.md` — 本エントリ
+
 ## 2026-12-15 — 公式ドキュメント巡回
 
 ### 巡回の前提
