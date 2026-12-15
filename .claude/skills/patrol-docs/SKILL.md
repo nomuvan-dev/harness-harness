@@ -37,10 +37,20 @@ Claude Code・Codex CLIの公式ドキュメントとスキルエコシステム
 4. **ハッシュ差分の解釈（2026-12-15 巡回の知見。重要）**: 「変更あり」は実変更を意味しない。
    - **`.md` を返すページ（`code.claude.com/docs/en/*.md`、`llms.txt`）はハッシュが安定**しており、差分＝実変更とみなしてよい
    - **HTML を返すページはビルドID等で毎回ハッシュが動く**。`learn.chatgpt.com/docs/*`、`developers.openai.com/codex/*`、GitHub の HTML ページ、`claude.com/plugins`、`skills.sh/`、`agentskills.io/` が該当。**これらは「変更あり」と出ても実変更の根拠にならない**
-   - HTML ノイズ群の本文判定は **`.md` 版を取得して行う**: `https://learn.chatgpt.com/docs/<page>.md` は取得可能（`hooks` / `build-plugins` / `app-server` 等）。`developers.openai.com/codex/<page>.md` は **404** なので `learn.chatgpt.com` 側を使う。`changelog` は `.md` が無いため HTML から本文抽出する
+   - HTML ノイズ群の本文判定は **`.md` 版を取得して行う**: `https://learn.chatgpt.com/docs/<page>.md` は取得可能（`hooks` / `build-plugins` / `app-server` 等）。`developers.openai.com/codex/<page>.md` は **404** なので `learn.chatgpt.com` 側を使う。`changelog` は `.md` が無いため HTML から本文抽出する。**`learn.chatgpt.com` 側でも `.md` が 404 のページがある**（`skills` / `config` は 404。2026-12-16 巡回で確認）。その場合は HTML から本文抽出するしかない
    - **「HTML ページだからノイズのみ」と結論してはならない**。2026-12-14 巡回は hooks / build-plugins をノイズ判定したが、翌日 `.md` 版本文を精査したところ **specs 未収載の事実が3点見つかった**（`async` バックグラウンドフック、`additionalContextLimit`、プラグインのビジュアルエディタ）。**ノイズ群は最低でも見出し一覧を specs と突合する**
 
-5. **`.patrol-cache/pages/` は差分の根拠にしない**: 更新が追従しておらず、`url-metadata.json` のハッシュより古い内容が残っている（HTML ページはクライアント側描画のため本文を含まないこともある）。**差分の正は `url-metadata.json` のハッシュ**であり、本文判断は「今回取得した `.md` 版 vs specs/ の記述」で行う
+5. **本文キャッシュ `.patrol-cache/md/` で真の差分を取る（2026-12-16 巡回で導入。最優先の手段）**: 取得した `.md` 本文（および `llms.txt`）を `.patrol-cache/md/<host>_<path>` として毎回保存する。**次回巡回では `diff` で実変更箇所だけを特定できる**ため、「変化ページが多い回に全部精読するか見出しだけで諦めるか」の二択に陥らずに済む。巡回のたびに必ず上書き保存すること（gitignored）。
+
+```bash
+# 取得 → 保存の流れ（ファイル名は URL から機械的に導出）
+f=$(echo "$url" | sed 's|https://||; s|/|_|g')
+curl -sL "$url" -o "/tmp/.../pages/$f"
+# specs 反映が済んだら
+cp "/tmp/.../pages/$f" ".patrol-cache/md/$f"
+```
+
+6. **旧 `.patrol-cache/pages/` は差分の根拠にしない**: 更新が追従しておらず、`url-metadata.json` のハッシュより古い内容が残っている（HTML ページはクライアント側描画のため本文を含まないこともある）。**差分の正は `url-metadata.json` のハッシュ**で、本文の真の差分は上記 `.patrol-cache/md/` との `diff`、それが無いページは「今回取得した `.md` 版 vs specs/ の記述」の突合で行う
 
 キャッシュファイル:
 ```
@@ -58,6 +68,14 @@ Claude Code・Codex CLIの公式ドキュメントとスキルエコシステム
 > **changelog に載らない事実がある（2026-12-15 巡回の知見）**: 公式 changelog には現れず**ドキュメント本文にのみ追記される仕様変更**が存在する。例: `/code-review --include-nits` / `--include-pre-existing`（v2.1.339 で追加されたがリリースノートに記載なし。Opus 5.5 / Fable では nit と pre-existing バグが**既定で非表示**という挙動変更を伴う）。**「changelog に新バージョンがない＝specs 更新不要」と結論しないこと**。変更が検出されたドキュメントは必ず本文を specs と突合する。
 
 > **llms.txt に載っているが specs 未収載のページを拾う**: 新バージョンがない回は、`llms.txt` の掲載ページと specs/ のカバレッジを突合して積み残しを消化する好機。`kb/update-history.md` の「次回以降の TODO」も毎回確認すること。
+
+> **変化ページが多い回（大型リリース回）の進め方（2026-12-16 巡回の知見）**: v2.1.347 のような大型リリースの直後は、`.md` ページが 20 件以上まとめて変化する。
+>
+> 1. **第一手段は `.patrol-cache/md/` との `diff`**。実変更の行だけを見れば済むので、件数が多くても精読量は小さい
+> 2. **本文 diff が取れない場合**（キャッシュ未保存・新規ページ）は、**破壊的変更 > 既定挙動の変更 > 新機能 > 文言の整理**の順に追う。changelog の `Changed (breaking)` と `Changed` を先に読み、そこで名前が挙がったページから当たると効率がよい
+> 3. **「見出しに新設セクションがない」は深掘り見送りの根拠にならない**。2026-12-16 巡回は7ページ（`workflows` / `agent-teams` / `sandboxing` / `plugins` / `model-config` / `tools-reference` / `code-mode`）を見出し比較だけで見送った。見出し突合は**ノイズ群に対する最低ライン**であって、**実変更が確定しているページには不十分**である。見送る場合は必ず TODO に残し、次回 diff で最優先に確認する
+
+> **specs にバージョン注記付きで書いた事実は反転し得る（2026-12-16 巡回の知見）**: `InstructionsLoaded` は「Project instructions 設定経由の AGENTS.md 直接読み込みでは発火しない（v2.1.277+）」と specs に書いてあったが、**v2.1.346 で発火するよう変更**されていた。バージョン注記があると「確認済みの確定事実」に見えてしまい、再確認の対象から外れやすい。**変更が検出されたページでは、specs の既存記述が今も正しいかを逆向きに検証する**こと。
 
 判断基準:
 - 新機能の追加 → specs/の該当セクションに追記
