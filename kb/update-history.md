@@ -1,5 +1,85 @@
 # harness-harness 更新履歴
 
+## 2026-12-17 — 公式ドキュメント巡回
+
+### 巡回の前提
+
+前回巡回（2026-12-16）からの差分巡回。巡回対象 73 URL を全件再取得（失敗0・新規0）。**変化 46 / 一致 27**。`kb/skills/_index.md` の `last_patrol` が 2026-12-13（4日前）のため、**Phase 3.5（スキルエコシステム巡回）はスキップ**した。
+
+**今回は `.patrol-cache/md/` の本文キャッシュが初めて有効に機能した回**である。変化 46 件のうち HTML ノイズ群（`learn.chatgpt.com/docs/*`、GitHub HTML、`claude.com/plugins`、`skills.sh/`、`agentskills.io/`、`developers.openai.com/codex/*`）を除く **code.claude.com 配下 34 件について `diff` で実変更行だけを特定**でき、22 ページは 2〜16 行の差分に収まった。前回巡回で「見出し比較だけで見送った」7ページ（`workflows` / `agent-teams` / `sandboxing` / `plugins` / `model-config` / `tools-reference` / `code-mode`）も、今回は行レベルで確認済みである。
+
+### Claude Code: v2.1.348（2026-12-15）を反映
+
+改善7件・バグ修正72件の大型リリース。ハーネス観点で影響が大きいもの:
+
+1. **（最重要）`/plan` のサイドバー表示が既定化し、`ExitPlanMode` を呼ばなくなった** — サイドバーで計画を出す場合 Claude は `ExitPlanMode` を**呼ばずに**実行へ進む。ただし**セッション開始時点で設定ファイルまたはプラグインの `hooks/hooks.json` のフック `matcher` に `ExitPlanMode`（`*` を含む）が入っていると、`/plan` は従来のプラン モードに入る**。判定はセッション開始時の静的なもの。**`matcher: "*"` の全ツールフックを置いているハーネスは、意図せずサイドバーを無効化している**
+2. **オートメモリ `MEMORY.md` が「厳守すべき指示」として提示されなくなった** — 公式の案内は「厳格なルールは `CLAUDE.md` に書け」。**運用ルール・禁止事項をオートメモリに書かせて効かせる設計は成立しない**
+3. **`UserPromptSubmit` フックに `attachments` 入力が追加**（v2.1.348+）— 画像・ドキュメントの配列。`type`（`image` / `document`）、`media_type`、画像の `file_path`。**`@` でパス参照しただけのファイルは含まれない**
+4. **（破壊的）`claude -p` / パイプ実行で、パイプ引数を使うスキル / コマンドの `!` シェル行は、素の1語を超えるものが実行されず Claude に委ねられる** — インライン `!` で動的コンテキストを注入するスキルは `claude -p` で沈黙して壊れうる
+5. **新環境変数2種** — `CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY`（1返信あたり同時ツール呼び出しの上限。未設定なら無制限。効いていなかった不具合も同時修正）、`CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP`（`claude -p` が破損した `~/.claude.json` をバックアップから復元して継続。**settings の `env` ブロックでは無視される**）
+6. **`/cd` 後にサブエージェントが新フォルダの `CLAUDE.md` を受け取らず、`InstructionsLoaded` フックもそのフォルダの `CLAUDE.md` / `AGENTS.md` / rules について発火しなかった問題が修正**
+7. **auto モードが `PreToolUse` / `PermissionRequest` フックで `package.json` 等に言及しているだけで最初の編集を拒否する問題が修正**（v2.1.346 の回帰）。承認直後の計画ステップをブロックする問題も修正
+8. **`xargs` 許可問題の緩和** — v2.1.347 の破壊的変更（allow ルールが `xargs` 経由をカバーしない）に対し、`claude -p` / `dontAsk` では **Claude がプログラムを直接実行して回避する**ようになった
+9. 停止した背景コマンド・エージェント・Monitor・MCP 呼び出しが再起動 / 再開で勝手に再実行される問題、`parallel() expects an array of functions, not promises` で workflow が即失敗する問題、`~/.claude` のカスタムエージェント / コマンドが再読み込み3秒超で実行中セッションから消える問題、macOS / Linux でサンドボックスコマンド後に symlink の `.git/hooks` が削除される問題を修正
+
+### specs の既存記述の訂正・意味変更（4点）
+
+前回巡回の教訓「変更が検出されたページでは specs の既存記述が今も正しいかを逆向きに検証する」を適用した結果:
+
+1. **`${CLAUDE_PROJECT_DIR}` は「プロジェクトルート」ではない** — 公式が skills / plugins-components の両ページで「**通常はセッションを開始したディレクトリ**」に書き換えた。`/cd` 後やサブディレクトリ起動ではリポジトリルートとは限らず、**`${CLAUDE_PROJECT_DIR}/.claude/hooks/*.sh` をルート前提で参照するハーネスはサブディレクトリ起動で壊れうる**
+2. **`disallowed-tools` は「プールから取り除く」ではなく「呼び出しを拒否する」** — 適用範囲も「`context: fork` なしならスキル起動後に Claude が行う呼び出しに対し、そのターンの残りの間」と明確化。**ツールが見えなくなるのではなく、呼ばれて拒否される往復が発生する**
+3. **`disableAllHooks` が止める範囲が後退** — 公式の文言が「user / project / local / plugin を無効化」→「project と local、**そして多くの場合は** user と plugin」に変わった。**安全弁として前提にしている設計は、ユーザー / プラグインフックが残りうる前提で組む必要がある**
+4. **Grep の `count` はファイルごとの「マッチ行数」** — 「マッチ数」から訂正。改行にマッチしうる `multiline` パターンのときだけマッチ数を数える
+
+### その他のドキュメント改訂（specs 反映済み）
+
+- **`CLAUDE_CONFIG_DIR` に公式 memory ページが追随** — v2.1.347 の破壊的変更について、個人ルールは `$CLAUDE_CONFIG_DIR/rules/` に置く（既存を使うならそのフォルダを `~/.claude/rules` への symlink にする）、ユーザー指示は `$CLAUDE_CONFIG_DIR/CLAUDE.md` と明記された
+- **Windows では CLAUDE.md のインポートパスをスラッシュで書く**（`@C:/Users/...`）。**バックスラッシュ区切りだとファイルがロードされない**
+- **Agent Teams の Windows split-pane は WSL 内で実行する必要がある**。計画させるチームメイトの手順も「セッション中に `Shift+Tab`」→「**`--permission-mode plan` フラグ付きでリードを起動**」に改訂
+- **`/code-review` のターゲット省略時の比較対象が「ブランチの upstream」→「`origin` リモートの既定ブランチ」に変更**。あわせてプロジェクトのレビュー規則は `CLAUDE.md` ではなく **`REVIEW.md`** に書くよう案内が変わり、nit / pre-existing の非表示が**クラウドレビューにも適用**された
+- **公式ツールリファレンスから `Permission required` 列が削除**され、ページの位置づけが「権限要件」→「**権限ルールの書式**」に。ツール名の増減はなし（見出しの増減もなし）
+- 新 mod **`cc-plugin-plan`**（`/plan` を乗っ取ってサイドバーに計画を出す）が mods 一覧に追加。新 managed 設定 `allowNestedModelAccessUnderForceLogin`
+- 新規収載を確認した環境変数: `CLAUDE_CODE_IMAGE_THUMBNAILS`（v2.1.346+）、`CLAUDE_CODE_DISABLE_EARLY_KEY_GUARD`、`CLAUDE_CODE_NEW_RENDERER` / `NEW_PAINTER` / `NEW_VIRTUAL_LIST`、`CLAUDE_GATEWAY_KEY_EXCHANGES`
+- `code-mode` の要件から **zero data retention が外れた**（HIPAA 構成のみが阻害要因に）
+- `cloud-environments` / `hipaa-setup` は管理者向け運用手順の改訂が中心（「**Allow API keys and sign-ins from other organizations**」設定の新設など）で、CLI ハーネス仕様への影響なしと判断
+
+### Codex CLI: 安定版 0.178.0（2026-12-15）を反映
+
+1. **`codex exec --json` の出力拡充** — 従来欠けていた**ツール呼び出し・フックのプロンプト・サブエージェントの活動**を報告し、**警告にラベルが付いてスクリプトがエラーと区別できる**ようになった。**非対話 Codex をハーネスから監視・自動化する設計の前提が変わる**
+2. **`codex exec resume` / `fork` が保存済みのモデル・プロバイダ・reasoning effort を引き継ぐ**（明示上書きがない限り）。両者ともパイプ入力を明示プロンプトに追記するように
+3. **チャットの切替 / resume / fork で各チャットの権限とワークスペースフォルダが保持される**。再接続後に権限変更を確認できない場合はキュー済みプロンプトを保留
+4. `/goal` / `/persistent`（`Tab` でターンをステアリング）、Cloud チャットの `$` スキル選択、`/statusline` のカスタム MCP フッターが実験設定・再起動なしに、`/status` の月次支出表示と 70% / 85% 警告
+5. Unix でローカル MCP サーバーの残留子プロセスをシャットダウン時 / 起動失敗後に停止。exec server の既定同時実行が1接続あたり 32 リクエストに（ファイル変更と標準入力書き込みは順序保持）
+
+### 積み残しの解消2点
+
+**(1) Codex スキルドキュメントの本文精査（`.md` 取得経路の発見）** — 従来 `learn.chatgpt.com/docs/skills.md` と `developers.openai.com/codex/skills.md` がいずれも取得不能で本文を精査できていなかったが、**`developers.openai.com/codex/skills.md` が `learn.chatgpt.com/docs/build-skills.md` へ 308 リダイレクトする**ことを確認した。本文精査の結果、**specs の重大な誤りを1点訂正**:
+
+- **暗黙マッチングの根拠は 0.176.0 以降、既定では `description` ではなく `name`** — 0.175.0 は初期スキルリストに name / location / description を含めていたが、**0.176.0 以降は name と location のみ**が既定。公式の指示は「タスクが description にしか書かれていないなら、明示的に呼ぶか、**タスクを説明する名前に改名しろ**」（`release` → `write-release-notes`）。`[features] omit_skill_descriptions = false` で description を戻せる。**Claude Code は description ベースのままなので、同一 SKILL.md を両プラットフォームで共有する場合、名前と description の両方をトリガーとして書く必要がある**
+- あわせて、**同名スキルはマージされず両方がセレクタに出る**こと、**シンボリックリンクされたスキルフォルダに対応しリンク先を辿る**ことを §6.4.3 として収載（symlink 保証は cross-project-copy / switch-harness 系スキルの前提になる）
+
+**(2) `app-server.md` の本文精査（3回積み残し）** — 精査の結論として、本ページは **App Server プロトコルのクライアント実装者向けリファレンス**であり、ハーネスの書き方に効く内容はほぼない。スキル関連で残す価値のある事実4点（`skill` 入力アイテム併送の推奨とレイテンシ、`skills/list` の `cwds` / `perCwdExtraUserRoots` / キャッシュ、**`SKILL.json` からの `interface` / `dependencies` 読み取り**、`skills/changed` 通知と `skills/config/write`）を §6.4.4 に収載し、**以後この TODO は再掲しない**と明記した。
+
+### 次回以降の TODO
+
+1. **`approvals-*` / `pr-steward-*` / `ship-command*` を specs/ に取り込むか判断する**（3回連続の積み残し。Claude Approvals は PR ゲーティングの新プロダクト領域でハーネス設計に影響し得る）
+2. **`SKILL.json` と `agents/openai.yaml` の優先関係を確認する** — Codex のスキルメタデータに2つの供給経路があり、公式はどちらが優先かを明記していない
+3. **`cc-plugin-plan` mod とサイドバー計画の実挙動確認** — `ExitPlanMode` フックによる計画承認ゲートを持つハーネス（harness-harness 自身を含む）で、サイドバー無効化が意図どおりかをドッグフーディングで確かめる
+
+### 更新ファイル
+
+- `specs/claude/changelog.md` — v2.1.348 セクション新設、2026-12-17 巡回記録
+- `specs/claude/hooks.md` — `UserPromptSubmit` の `attachments` と VS Code の `prompt` 前置き、§5 に `ExitPlanMode` matcher と `/plan` サイドバーの注意ブロック新設、`disableAllHooks` の範囲後退
+- `specs/claude/configuration.md` — Windows インポートパス、オートメモリ `MEMORY.md` の位置づけ変更、`CLAUDE_CONFIG_DIR` 下の rules / CLAUDE.md パス、新環境変数6件
+- `specs/claude/skills-and-commands.md` — `disallowed-tools` の意味変更、`${CLAUDE_PROJECT_DIR}` の訂正、`/code-review` のターゲット変更と `REVIEW.md` 案内、`/plan` のサイドバー挙動
+- `specs/claude/agent-teams.md` — Windows split-pane の WSL 要件、計画チームメイトの `--permission-mode plan` 手順、resume 制限の文言更新
+- `specs/claude/tools.md` — `Permission required` 列削除の注意ブロック、Grep `count` の訂正
+- `specs/codex/configuration.md` — §6.4 の暗黙マッチング訂正（`name` ベース・`omit_skill_descriptions`）、§6.4.3 スキル配置の補足、§6.4.4 App Server から見たスキル
+- `specs/codex/changelog.md` — CLI 0.178.0 セクション新設、2026-12-17 巡回記録
+- `kb/update-history.md` — 本エントリ
+
+---
+
 ## 2026-12-16 — 公式ドキュメント巡回
 
 ### 巡回の前提

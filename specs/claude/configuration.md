@@ -20,7 +20,7 @@ CLAUDE.md はセッション開始時にコンテキストウィンドウへ読�
 |:--|:--|:--|:--|
 | **Managed Policy** | macOS: `/Library/Application Support/ClaudeCode/CLAUDE.md`<br>Linux/WSL: `/etc/claude-code/CLAUDE.md`<br>Windows: `C:\Program Files\ClaudeCode\CLAUDE.md` | 組織全体の指示（IT/DevOps管理） | 組織内全ユーザー |
 | **Project** | `./CLAUDE.md` または `./.claude/CLAUDE.md` | チーム共有のプロジェクト指示 | バージョン管理経由でチーム |
-| **User** | `~/.claude/CLAUDE.md` | 全プロジェクト共通の個人設定 | 自分のみ |
+| **User** | `~/.claude/CLAUDE.md`、または `CLAUDE_CONFIG_DIR` を設定している場合は `$CLAUDE_CONFIG_DIR/CLAUDE.md`（2026-12-17 巡回で公式 memory ページの追随を確認） | 全プロジェクト共通の個人設定 | 自分のみ |
 
 > **⚠️ 破壊的変更（v2.1.347、2026-12-16 巡回で反映）: `CLAUDE_CONFIG_DIR` を設定すると `~/.claude` の指示が読み込まれなくなった。** 従来は config dir を切り替えてもユーザーレベルの `~/.claude/CLAUDE.md` と `~/.claude/rules/` が読まれていたが、v2.1.347 以降は読まれない。残したい場合は**新しい config dir の `CLAUDE.md` に `@~/.claude/CLAUDE.md` を書き、その `rules` を `~/.claude/rules` へシンボリックリンクする**。
 >
@@ -48,6 +48,7 @@ See @README.md for project overview and @package.json for available npm commands
 - 絶対パスも使用可能
 - 再帰的インポートは最大5階層まで
 - 初回のプロジェクト外インポート時に承認ダイアログが表示される
+- **Windows ではインポートパスをスラッシュで書く**（`@C:/Users/me/docs/api-conventions.md`）。**バックスラッシュ区切りにするとファイルがロードされない**（2026-12-17 巡回で公式 memory ページに追記を確認）
 
 ### 1.4 CLAUDE.md の書き方ガイドライン
 
@@ -611,6 +612,12 @@ paths:
 
 `~/.claude/rules/` に配置した個人ルールは全プロジェクトに適用される。プロジェクトルールより低い優先度。
 
+> **`CLAUDE_CONFIG_DIR` 設定時は `$CLAUDE_CONFIG_DIR/rules/` に置く（2026-12-17 巡回で公式 memory ページへの追随を確認）**
+>
+> v2.1.347 の破壊的変更（§1.1）に公式ドキュメントが追随し、**`CLAUDE_CONFIG_DIR` を設定した場合、個人ルールは `~/.claude/rules/` ではなく `$CLAUDE_CONFIG_DIR/rules/` に置く**と明記された。
+> 既存のルールを使い続けたい場合は、**そのフォルダを `~/.claude/rules` へのシンボリックリンクにする**（公式が示す回避策）。
+> ユーザー指示 `CLAUDE.md` 側も同様で、`$CLAUDE_CONFIG_DIR/CLAUDE.md` に `@~/.claude/CLAUDE.md` を書いてロードを維持する。
+
 ### 4.4 シンボリックリンク
 
 `.claude/rules/` はシンボリックリンクをサポートする:
@@ -645,6 +652,15 @@ Claude が自動的にセッション間の学習を蓄積する仕組み。v2.1
 ```
 
 `<project>` パスは git リポジトリから導出。同一リポジトリの全ワークツリー/サブディレクトリで共有。
+
+> **（重要・v2.1.348）`MEMORY.md` は「厳守すべき指示」として提示されなくなった（2026-12-17 巡回で反映）**
+>
+> v2.1.348 で、オートメモリの `MEMORY.md` が **Claude に対して「exactly に従うべき instructions」としては提示されなくなった**。
+> 公式の案内は「**厳格なルールは `CLAUDE.md` に書け**」。
+>
+> ハーネス設計への含意: **運用ルール・禁止事項・必須手順をオートメモリに書かせて効かせる設計は成立しない**。
+> オートメモリは「背景として思い出す事実」の置き場として扱い、行動規則は `CLAUDE.md` / `.claude/rules/` に置くこと。
+> （あわせて v2.1.341〜346 で開始した会話では、ユーザーが明示的に覚えさせたパスワード・コードを Claude がオートメモリから削除してしまう不具合があり、v2.1.348 で修正された。）
 
 #### 仕組み
 
@@ -879,6 +895,13 @@ Claude が自動的にセッション間の学習を蓄積する仕組み。v2.1
 | `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE` | `1` で Code Mode（実験的）を有効化（下記「7. Code Mode」参照）。シェルまたは user settings の `env` に設定する（**project / local 設定の `env` からは無視される**ためクローンしたリポジトリは有効化できない）。`0` を managed settings に置くと組織全体でブロックできる（managed からオンにはできない）。どこかに `0` があれば他所の `1` より優先 |
 | `BETA_TRACING_ENDPOINT` | [詳細ベータトレーシング](https://code.claude.com/docs/en/monitoring-usage#traces-beta)の OTLP エンドポイント。`ENABLE_BETA_TRACING_DETAILED=1` と併用するとログ・トレースが構成済みエクスポータではなくこちらへ送られる。シェル・user 設定・managed 設定でのみ設定可（project / local 設定では無視） |
 | `ENABLE_BETA_TRACING_DETAILED` | `1` かつ `BETA_TRACING_ENDPOINT` 設定時に詳細ベータトレーシングを有効化。内容を含むスパン属性と `claude_code.hook` スパンが追加される。インタラクティブ CLI セッションでは組織がベータの許可リストに入っている必要がある。project / local 設定では無視 |
+
+| `CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY` | **v2.1.348+**。Claude の1返信から同時に走るツール呼び出し数の上限。未設定なら上限なし（v2.1.348 で、設定しても効いていなかった不具合も修正された）。並列ツール実行でレート制限・ローカルリソースを食い潰すハーネスの抑制に使える |
+| `CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP` | **v2.1.348+**。`1` で `claude -p` が破損した `~/.claude.json` を**最新の正常バックアップから復元して継続**する（従来は終了）。**バックアップ以降の変更は失われる**。**settings ファイルの `env` ブロックでは無視される**（シェル側で設定する必要がある）。無人実行の CI ハーネスで設定破損による停止を避けたい場合に |
+| `CLAUDE_CODE_IMAGE_THUMBNAILS` | **v2.1.346+**（2026-12-17 巡回で env-vars 収載を確認）。Ghostty / Kitty の[フルスクリーン描画](https://code.claude.com/docs/en/fullscreen.md)で画像サムネイルを `0` で非表示、`1` で表示 |
+| `CLAUDE_CODE_DISABLE_EARLY_KEY_GUARD` | mod のペインが端末を占有しているとき、その上に重なる質問プロンプトは入力が止まるまでほとんどのキーを無視する（スクリーンリーダーモードを除く）。`1` でこの待機を無効化。**プロジェクト / ローカル設定では無視される** |
+| `CLAUDE_CODE_NEW_RENDERER` / `CLAUDE_CODE_NEW_PAINTER` / `CLAUDE_CODE_NEW_VIRTUAL_LIST` | 段階的ロールアウト中の新ターミナルレンダラ関連のオプトイン / アウト（それぞれ v2.1.326+ / v2.1.341+ / v2.1.341+）。表示崩れの切り分け用。ハーネス仕様には影響しないが、TUI 由来の不具合報告時の切り分け手段として把握しておく |
+| `CLAUDE_GATEWAY_KEY_EXCHANGES` | Claude apps gateway ホストで、gateway が外部接続時に提示する TLS 鍵交換のコロン区切りリスト（優先順。例 `X25519MLKEM768:P-384:P-256:X25519`）。**いずれも受理しないサーバーは接続を拒否し、未知の名前を書くと gateway が起動しない** |
 
 > 補足: `OTEL_LOG_TOOL_DETAILS=1` は v2.1.157 で `tool_decision` イベントに `tool_parameters`（bash コマンド、MCP/skill 名等）を追加する効果も併せ持つようになった。
 

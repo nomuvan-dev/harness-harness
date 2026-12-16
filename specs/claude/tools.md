@@ -43,6 +43,11 @@ Claude Code の組み込みツール一覧。**ここに書かれたツール名
 
 「権限」= 既定で権限プロンプトが出るか。
 
+> **公式ツールリファレンスから「Permission required」列が削除された（2026-12-17 巡回で確認）**
+>
+> 公式 tools-reference ページは、ツール一覧表から **`Permission required` 列と、auto モード / 作業ディレクトリ外アクセス / `Bash` の read-only コマンド例外を説明していた NOTE ブロックを丸ごと削除**し、ページの位置づけも「権限要件（permission requirements）のリファレンス」→「**権限ルールの書式（permission rule formats）**のリファレンス」に改めた。本 specs は列を維持するが、**「No と書いてあるから無条件にプロンプトが出ない」と読まないこと** — auto モードでは分類器が大半のプロンプトを代行し、`Read` / `Grep` / `Glob` 等も[作業ディレクトリ](https://code.claude.com/docs/en/permissions.md#working-directories)外のパスではプロンプトが出る（`Read` の行には「Manual モードでは作業ディレクトリ外のほとんどのファイルで確認する」と個別に明記された）。`Bash` は Yes だが組み込みの read-only コマンド集合はプロンプトなしで走る。
+
+
 | ツール | 権限 | 説明 |
 |:--|:--|:--|
 | `Agent` | No | サブエージェントを独立コンテキストで起動。Agent Teams 有効時、`name` 付き呼び出しはチームメイトを起動しうる |
@@ -142,7 +147,7 @@ Claude Code の組み込みツール一覧。**ここに書かれたツール名
   - サブエージェントが `tools` フィールドに `Glob` / `Grep` を列挙し `Bash` を持たない（そのサブエージェントのみ。`--agent` でメインセッションとして走る場合はセッション全体）
 - Glob は更新時刻順、**100 件で打ち切り**（切り詰めフラグが Claude に見える）。**既定で `.gitignore` を尊重しない**。変更用の環境変数は `CLAUDE_CODE_GLOB_NO_IGNORE`（`false` で `.gitignore` 尊重）と `CLAUDE_CODE_GLOB_HIDDEN`（`false` でドットファイル除外）。いずれも `@` 補完・Grep・Read には影響しない
 - Grep は ripgrep ベースで **POSIX grep ではなく ripgrep の正規表現構文**。`.gitignore` を尊重する（gitignore されたファイルはパスを直接指定すれば読める）
-- 出力モード: `files_with_matches`（既定） / `content` / `count`。`content` でマッチありパターンの最終マッチを超える `offset` を指定すると `No entries at this offset` が返る（「マッチなし」と誤読しない）。`count` の合計は `head_limit` / `offset` による切り詰めに関係なく全マッチを数える（2026-11-03 ドキュメント改訂で確認）
+- 出力モード: `files_with_matches`（既定） / `content` / `count`。`content` でマッチありパターンの最終マッチを超える `offset` を指定すると `No entries at this offset` が返る（「マッチなし」と誤読しない）。`count` は**ファイルごとのマッチ行数**とその合計（2026-12-17 巡回で訂正: 公式の記述が「match count per file」→「**number of matching lines** per file」に変わった。**改行にマッチしうる `multiline` パターンのときだけマッチ数を数える**）。合計は `head_limit` / `offset` による切り詰めに関係なく全件を数える（2026-11-03 ドキュメント改訂で確認）
 - **権限判定は探索ディレクトリの存在確認より前に行われる**（Glob / Grep 共通、公式ドキュメント明文化）。[作業ディレクトリ](https://code.claude.com/docs/en/permissions#working-directories)外の存在しない `path` に対しても読み取り権限チェックは走るため、**パスに対して権限プロンプトが出たことはそのパスが存在する証拠にはならない**（情報漏洩を避けるための挙動）
 - `pattern` / `path` に NUL バイトが含まれる場合はエラーを返し、Claude に除去を求める
 
