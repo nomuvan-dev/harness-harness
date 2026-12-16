@@ -37,7 +37,15 @@ Claude Code・Codex CLIの公式ドキュメントとスキルエコシステム
 4. **ハッシュ差分の解釈（2026-12-15 巡回の知見。重要）**: 「変更あり」は実変更を意味しない。
    - **`.md` を返すページ（`code.claude.com/docs/en/*.md`、`llms.txt`）はハッシュが安定**しており、差分＝実変更とみなしてよい
    - **HTML を返すページはビルドID等で毎回ハッシュが動く**。`learn.chatgpt.com/docs/*`、`developers.openai.com/codex/*`、GitHub の HTML ページ、`claude.com/plugins`、`skills.sh/`、`agentskills.io/` が該当。**これらは「変更あり」と出ても実変更の根拠にならない**
-   - HTML ノイズ群の本文判定は **`.md` 版を取得して行う**: `https://learn.chatgpt.com/docs/<page>.md` は取得可能（`hooks` / `build-plugins` / `app-server` 等）。`developers.openai.com/codex/<page>.md` は **404** なので `learn.chatgpt.com` 側を使う。`changelog` は `.md` が無いため HTML から本文抽出する。**`learn.chatgpt.com` 側でも `.md` が 404 のページがある**（`skills` / `config` は 404。2026-12-16 巡回で確認）。その場合は HTML から本文抽出するしかない
+   - HTML ノイズ群の本文判定は **`.md` 版を取得して行う**: `https://learn.chatgpt.com/docs/<page>.md` は取得可能（`hooks` / `build-plugins` / `app-server` 等）。`changelog` は `.md` が無いため HTML から本文抽出する
+   - **（2026-12-17 巡回で訂正。重要）「`.md` が 404 だから本文は取れない」と結論する前に、必ず `curl -sIL` でリダイレクト先まで追うこと**。過去2回の巡回は「`developers.openai.com/codex/<page>.md` は 404」「`learn.chatgpt.com/docs/skills.md` も 404」で止まり、**Codex スキル仕様の本文を2回分取りこぼして specs の誤りを放置した**。実際には `https://developers.openai.com/codex/skills.md` は **308 恒久リダイレクトで `https://learn.chatgpt.com/docs/build-skills.md` に到達できる**（ページ名が `skills` → `build-skills` に変わっていた）。**ステータスコード単体を結論の根拠にしない**
+
+```bash
+# 404 と断じる前にこれを実行する
+curl -sIL "$url" | grep -iE '^(HTTP|location)'
+```
+
+   - それでも本文が取れないページだけ、HTML から本文抽出する
    - **「HTML ページだからノイズのみ」と結論してはならない**。2026-12-14 巡回は hooks / build-plugins をノイズ判定したが、翌日 `.md` 版本文を精査したところ **specs 未収載の事実が3点見つかった**（`async` バックグラウンドフック、`additionalContextLimit`、プラグインのビジュアルエディタ）。**ノイズ群は最低でも見出し一覧を specs と突合する**
 
 5. **本文キャッシュ `.patrol-cache/md/` で真の差分を取る（2026-12-16 巡回で導入。最優先の手段）**: 取得した `.md` 本文（および `llms.txt`）を `.patrol-cache/md/<host>_<path>` として毎回保存する。**次回巡回では `diff` で実変更箇所だけを特定できる**ため、「変化ページが多い回に全部精読するか見出しだけで諦めるか」の二択に陥らずに済む。巡回のたびに必ず上書き保存すること（gitignored）。
@@ -45,19 +53,32 @@ Claude Code・Codex CLIの公式ドキュメントとスキルエコシステム
 ```bash
 # 取得 → 保存の流れ（ファイル名は URL から機械的に導出）
 f=$(echo "$url" | sed 's|https://||; s|/|_|g')
-curl -sL "$url" -o "/tmp/.../pages/$f"
-# specs 反映が済んだら
-cp "/tmp/.../pages/$f" ".patrol-cache/md/$f"
+curl -sL --max-time 30 "$url" -o "$W/pages/$f"
+# specs 反映が済んだら（★ cp ではなく /bin/cp -f を使う）
+/bin/cp -f "$W/pages/$f" ".patrol-cache/md/$f"
 ```
 
-6. **旧 `.patrol-cache/pages/` は差分の根拠にしない**: 更新が追従しておらず、`url-metadata.json` のハッシュより古い内容が残っている（HTML ページはクライアント側描画のため本文を含まないこともある）。**差分の正は `url-metadata.json` のハッシュ**で、本文の真の差分は上記 `.patrol-cache/md/` との `diff`、それが無いページは「今回取得した `.md` 版 vs specs/ の記述」の突合で行う
+> **`cp` ではなく `/bin/cp -f` を使う（2026-12-17 巡回の事故から）**: ユーザー環境の `cp` は `cp -i` 相当のため、一括上書きが確認プロンプトで停止して**コマンドが120秒タイムアウトしバックグラウンド送りになった**。巡回スクリプトは**シェルのエイリアス・関数の影響を受けない絶対パス＋明示フラグ**で書くこと。
+
+> **取得は並列化する（2026-12-17 巡回の反省）**: 70URL 超を逐次 `curl` すると Phase 1 だけで数分かかる。`xargs -P 8` 等で並列化すること。
+
+```bash
+# 並列取得の例
+cat "$W/urls.txt" | xargs -P 8 -I{} sh -c 'f=$(echo "{}" | sed "s|https://||; s|/|_|g"); curl -sL --max-time 30 "{}" -o "'"$W"'/pages/$f"'
+```
+
+6. **旧 `.patrol-cache/pages/` は差分の根拠にしない。むしろ削除してよい**（2026-12-17 巡回で確認: 91MB が残っており `md/`〔5MB〕との二重構造で毎回「どちらを見るか」の判断が要る。**使わないと決めたキャッシュは消して `md/` に一本化する**）。理由は、更新が追従しておらず、`url-metadata.json` のハッシュより古い内容が残っている（HTML ページはクライアント側描画のため本文を含まないこともある）。**差分の正は `url-metadata.json` のハッシュ**で、本文の真の差分は上記 `.patrol-cache/md/` との `diff`、それが無いページは「今回取得した `.md` 版 vs specs/ の記述」の突合で行う
+
+7. **巡回中に発見した URL は `url-metadata.json` に追加して次回の巡回対象にする**（2026-12-17 巡回で追加）。リダイレクト追跡や llms.txt の突合で新しい取得経路を見つけても、メタデータに登録しなければ次回に継承されず、同じ発見をやり直すことになる。
 
 キャッシュファイル:
 ```
 .patrol-cache/
-├── url-metadata.json   ← URL, content_hash, checked_at
-└── pages/              ← ページ本体キャッシュ（オプション）
+├── url-metadata.json   ← URL, content_hash, checked_at, status, notes
+└── md/                 ← 取得した `.md` 本文（次回の diff 基準。毎回上書き保存する）
 ```
+
+> 旧 `pages/` ディレクトリは 2026-12-17 巡回で削除した。本文キャッシュは `md/` に一本化する。
 
 ### Phase 2: 仕様書更新
 
@@ -74,6 +95,8 @@ cp "/tmp/.../pages/$f" ".patrol-cache/md/$f"
 > 1. **第一手段は `.patrol-cache/md/` との `diff`**。実変更の行だけを見れば済むので、件数が多くても精読量は小さい
 > 2. **本文 diff が取れない場合**（キャッシュ未保存・新規ページ）は、**破壊的変更 > 既定挙動の変更 > 新機能 > 文言の整理**の順に追う。changelog の `Changed (breaking)` と `Changed` を先に読み、そこで名前が挙がったページから当たると効率がよい
 > 3. **「見出しに新設セクションがない」は深掘り見送りの根拠にならない**。2026-12-16 巡回は7ページ（`workflows` / `agent-teams` / `sandboxing` / `plugins` / `model-config` / `tools-reference` / `code-mode`）を見出し比較だけで見送った。見出し突合は**ノイズ群に対する最低ライン**であって、**実変更が確定しているページには不十分**である。見送る場合は必ず TODO に残し、次回 diff で最優先に確認する
+
+> **積み残し TODO は「収載する」か「価値がないという判断を specs に書いて閉じる」かで決着させる（2026-12-17 巡回で確立）**: `app-server.md`（約132KB）は3回連続で TODO に積まれ、積むだけでは消化されないことが実証された。4回目の今回は**精査したうえで「クライアント実装者向け RPC リファレンスでハーネス設計には効かない」という判断と、収載価値のある4事実だけを specs に書き、以後再掲しないと明記**して閉じた。**TODO を次回に送るのは「まだ読んでいない」場合だけ**にし、読んだなら結論（収載 or 不要の理由）を必ず specs かここに残すこと。読まずに3回送ったら、次回は他を後回しにしてでも着手する。
 
 > **specs にバージョン注記付きで書いた事実は反転し得る（2026-12-16 巡回の知見）**: `InstructionsLoaded` は「Project instructions 設定経由の AGENTS.md 直接読み込みでは発火しない（v2.1.277+）」と specs に書いてあったが、**v2.1.346 で発火するよう変更**されていた。バージョン注記があると「確認済みの確定事実」に見えてしまい、再確認の対象から外れやすい。**変更が検出されたページでは、specs の既存記述が今も正しいかを逆向きに検証する**こと。
 
