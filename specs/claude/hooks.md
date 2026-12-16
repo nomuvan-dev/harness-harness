@@ -23,7 +23,7 @@ CLAUDE.md の指示は助言的だが、Hooks は**決定論的**であり確実
 | イベント | 発火タイミング | ブロック可能 | matcher対象 |
 |:--|:--|:--|:--|
 | `SessionStart` | セッション開始/再開 | No | `startup`, `resume`, `clear`, `compact`, `fork`（v2.1.214: フォーク開始時は `resume` ではなく `fork` を報告。`fork` の対象は `--fork-session`＋`--resume` / `--continue`、`/fork`、`/branch` に加え、**会話のバックグラウンド移行（`←` / `/background`）も含む**〈2026-10 ドキュメント改訂で明文化〉） |
-| `UserPromptSubmit` | プロンプト送信後、処理前。**ユーザー入力以外でも発火**（2026-10 ドキュメント改訂で明文化）: スケジュールタスクの発火（`/loop` イテレーション含む）、バックグラウンドサブエージェントの起動元への報告、クロスセッションメッセージ受信、**[Code Mode](https://code.claude.com/docs/en/code-mode.md) セッションでの Claude のコード出力**（command / http / mcp_tool フックのみ。コードがバックグラウンド実行可能な場合。2026-11-15 巡回で反映。**v2.1.328 より前のみ** — 以後は UserPromptSubmit がスクリプト出力に走らず、出力のリダクションは PostToolUse の `updatedToolOutput` で行う〔2026-11-21 巡回で反映〕）。**v2.1.299 からスキル / カスタムスラッシュコマンドの展開前に実行**され、プロンプトをブロックすると埋め込みシェルコマンドも止まる（スキル自身の frontmatter `UserPromptSubmit` フックは起動プロンプトの次のプロンプトから発火） | Yes | - |
+| `UserPromptSubmit` | プロンプト送信後、処理前。**ユーザー入力以外でも発火**（2026-10 ドキュメント改訂で明文化）: スケジュールタスクの発火（`/loop` イテレーション含む）、バックグラウンドサブエージェントの起動元への報告、クロスセッションメッセージ受信、**[Code Mode](https://code.claude.com/docs/en/code-mode.md) セッションでの Claude のコード出力**（command / http / mcp_tool フックのみ。コードがバックグラウンド実行可能な場合。2026-11-15 巡回で反映。**v2.1.328 より前のみ** — 以後は UserPromptSubmit がスクリプト出力に走らず、出力のリダクションは PostToolUse の `updatedToolOutput` で行う〔2026-11-21 巡回で反映〕）。**v2.1.299 からスキル / カスタムスラッシュコマンドの展開前に実行**され、プロンプトをブロックすると埋め込みシェルコマンドも止まる。**VS Code 拡張では `prompt` の先頭にコマンドより前に開いているファイルのパスや選択テキストが入りうる**ため、「`/` で始まるか」のように先頭でマッチするフックは取りこぼす（2026-12-17 巡回で反映。コマンド名 / 引数でマッチしたいなら `UserPromptExpansion` を使う）（スキル自身の frontmatter `UserPromptSubmit` フックは起動プロンプトの次のプロンプトから発火） | Yes | - |
 | `UserPromptExpansion` | ユーザーが打ったコマンドがプロンプトへ展開される時（Claude に届く前） | Yes | `command_name`（スキル名 / コマンド名）。matcher 省略で全 prompt 型コマンドに発火 |
 | `PreSkillShellCommand` | **スキル / カスタムスラッシュコマンドのインライン shell コマンドがロード時に展開される直前**（v2.1.332+。2026-12-13 巡回で反映）。コマンドごとに発火し、拒否するとそのスキル / コマンドのロードが止まる。`UserPromptSubmit` がプロンプト全体をブロックするのに対し、**個別の shell コマンド単位で許否を判断できる**のが差分。**注意: v2.1.331 以前の Claude Code は本イベントを知らないため、設定ファイルに書くと起動時にダイアログが出る** — 全端末を v2.1.332 以降へ更新してから導入すること | Yes | コマンド名（スキル名 / コマンド名） |
 | `PreToolUse` | ツール実行前 | Yes | **`EndConversation` 以外の全ツール名**（`Bash` / `PowerShell` / `Edit` / `Write` / `Read` / `Glob` / `Grep` / `Agent` / `Workflow` / `WebFetch` / `WebSearch` / `AskUserQuestion` / `ExitPlanMode` 等の組み込みツールと MCP ツール名） |
@@ -401,6 +401,7 @@ MCP サーバーのツールを直接呼び出す。シェル経由のラッパ�
 
 Managed フックはユーザー/プロジェクト/ローカル設定からは無効化できない。
 
+- **何が止まるか（2026-12-17 巡回で公式の文言変更を反映）**: managed 設定以外のファイルで `true` にした場合、止まるのは**プロジェクトとローカルのフック、そして「多くの場合」ユーザーフックとプラグインフック**（公式の文言が「user / project / local / plugin を無効化」から "in most cases user and plugin hooks" に後退した＝**ユーザーフック・プラグインフックが止まらないケースがある**）。**managed フック・Agent SDK フック・managed `enabledPlugins` で強制有効化されたプラグインのフックは止まらない**。`disableAllHooks` を安全弁として前提にする設計（未信頼リポジトリでの `claude -p` 実行等）は、ユーザー / プラグインフックが残りうる前提で組むこと
 - `disableAllHooks` は settings precedence 適用後の値が読まれる: プロジェクトの `.claude/settings.json` の `false` はユーザー設定の `true` を上書きする。1回の実行だけ無効化するには `--settings '{"disableAllHooks": true}'`（project / local 設定に優先）。個別フックだけを無効化する手段は無い（2026-11-05 巡回で反映）
 - 管理者は managed settings の `allowManagedHooksOnly` で user / project / local / プラグインフックをブロックできる（managed settings の `enabledPlugins` で強制有効化されたプラグインのフックは例外。`statusLine` / `fileSuggestion` も managed 設定のものに絞られる。`subagentStatusLine` は v2.1.323 で設定ごと削除）（2026-11-05 巡回で反映、2026-11-14 更新）
 - フック設定は settings レベル間で**マージ**される（置換ではない）。settings ファイルの直接編集はファイルウォッチャーで自動反映される
@@ -426,6 +427,19 @@ Matcher はフック発火条件をフィルタリングする文字列。省略
 - **英数字・`_`・`-`・スペース・`,`・`|` のみ**: 完全一致文字列、または `|` / `,` 区切りの完全一致リスト（`Edit|Write`、`Edit, Write`）。`code-reviewer` はそのエージェントタイプのみに一致
 - **それ以外の文字を含む**: JavaScript 正規表現（アンカーなし、部分一致）。`Edit.*` は `NotebookEdit` にも一致するため、完全一致には `^Edit$` のように `^` `$` で囲む
 - **`FileChanged` / `StopFailure`** は完全一致文字セットが英数字・`_`・`|` のみとさらに狭く、区切りも `|` のみ（ハイフン・スペース・カンマは正規表現パスに乗る）
+
+> **（重要・v2.1.348）`matcher` に `ExitPlanMode` があると `/plan` のサイドバー表示が無効化される（2026-12-17 巡回で反映）**
+>
+> `/plan` は既定で**サイドバーに計画を出し、Claude は `ExitPlanMode` を呼ばずに計画を実行する**ようになった。
+> ただし**セッション開始時点で、設定ファイルまたはプラグインの `hooks/hooks.json` のフックの `matcher` フィールドに `ExitPlanMode` が含まれていると、`/plan` は代わりに従来のプラン モードに入る**。
+>
+> 含意は双方向で、どちらもハーネス設計に直撃する:
+>
+> - **`ExitPlanMode` フックで計画承認ゲートを作っているハーネス**: ゲートは引き続き効く（プラン モードに入るため）。ただし**サイドバーによる計画レビュー体験は得られない**
+> - **`matcher: "*"` の全ツールフックを置いているハーネス**: `*` もこの判定に該当し、`/plan` のサイドバーが無効化される。公式は「スキルのフック・`*` matcher・`ExitPlanMode` の権限ルールなど別の方法で計画をレビューしているならサイドバーを切れ」と案内している
+> - **サイドバーを使いたいハーネス**: `ExitPlanMode` を含む matcher（`*` を含む）をセッション開始時にロードされる設定から外す必要がある
+>
+> **判定はセッション開始時の静的なもの**であり、セッション中にフックを足しても切り替わらない点に注意。
 
 ### 5.1 MCPツールマッチング
 
@@ -525,7 +539,7 @@ v2.1.133 以降、ツール実行コンテキストを持つイベント（`PreT
 | イベント | 追加入力フィールド |
 |:--|:--|
 | `SessionStart` | `source`, `model`, `agent_type`(opt)。**v2.1.251 以降、`source` が `resume` / `fork` かつトランスクリプトに Claude の応答が1件以上ある場合のみ** `seconds_since_last_response`（直近応答からの経過秒）, `context_tokens`（再開後の最初のリクエストが再送するトークン数）, `prompt_cache_likely_expired`（直近応答がプロンプトキャッシュ寿命より古い、または後続のコンパクションがキャッシュ済み会話を置換した場合 `true`）, `estimated_cache_write_usd`（`context_tokens` をセッションのモデルへ書き込む推定 USD、応答分は含まない）が加わる。**`session_title`**（2026-10 ドキュメント改訂で明文化）: カスタムタイトルが設定済みの場合のみ含まれる。`--name` / `/rename` / フックの `sessionTitle` 出力 / SDK `renameSession()` 由来のタイトルが対象で、**自動生成タイトルは含まれない**。`sessionTitle` を出すフックは先に本フィールドを確認すると既存タイトルの上書きを避けられる |
-| `UserPromptSubmit` | `prompt`。`[Pasted text #N]` に折りたたまれたペースト内容は**展開されて届く**。ペーストマーキング有効セッションでは展開内容が `<pasted_content id="…">` 〜 `</pasted_content id="…">` 行に挟まれるため、プロンプトをパースするフックはこの行を考慮する（2026-09-22 ドキュメント改訂で明文化）。カスタムタイトル設定済みセッションでは `session_title` も受け取る（意味は `SessionStart` の同フィールドと同じ。2026-10 ドキュメント改訂） |
+| `UserPromptSubmit` | `prompt`。`[Pasted text #N]` に折りたたまれたペースト内容は**展開されて届く**。ペーストマーキング有効セッションでは展開内容が `<pasted_content id="…">` 〜 `</pasted_content id="…">` 行に挟まれるため、プロンプトをパースするフックはこの行を考慮する（2026-09-22 ドキュメント改訂で明文化）。カスタムタイトル設定済みセッションでは `session_title` も受け取る（意味は `SessionStart` の同フィールドと同じ。2026-10 ドキュメント改訂）。**`attachments`（v2.1.348+、2026-12-17 巡回で反映）**: プロンプトとともに送られた画像・ドキュメントの配列。各要素は `type`（`image` / `document`）を持ち、`media_type` と、保存された画像の `file_path` を持ちうる。**`@` 等でパス参照しただけのファイルは列挙されない**（添付として送られたものだけ）。添付の有無や種別でプロンプトを選別・記録するフックが書ける |
 | `UserPromptExpansion` | `expansion_type` (`slash_command`/`mcp_prompt`), `command_name`, `command_args`, `command_source`, `prompt` |
 | `PreToolUse` | `tool_name`, `tool_input`, `tool_use_id` |
 | `PermissionRequest` | `tool_name`, `tool_input`, `permission_suggestions`(opt) |
