@@ -28,6 +28,15 @@ Claude Code・Codex CLIの公式ドキュメントとスキルエコシステム
    - Codex: `https://developers.openai.com/codex/changelog` を起点に関連ページを辿る
    - 前回のキャッシュに記録されたURLも対象
 
+   > **`llms.txt` との突合を毎回やる（2026-12-18 巡回の最大の反省。必須手順）**: 「`llms.txt` から一覧を取得」と書いてあっても、実際には**前回キャッシュの URL セットをそのまま再取得していただけ**で一覧との突合をしておらず、**230 ページ中 74 件しか巡回対象になっていなかった**。未追跡だったのは `permissions.md` / `permission-modes.md` / `ship-command.md` / `approvals*.md` / `pr-steward.md` / `worktrees.md` / `sessions.md` / `headless.md` / `statusline.md` / `sandbox-*.md` / `plugins/*.md` / `claude-directory.md` / `hooks-guide.md` といった**ハーネス設計の中核ページ**である。**積み残し TODO が3回消化されなかった根因もこれ**（ページが巡回対象に入っていないので、TODO を読んで思い出すしかなかった）。前回追記した「発見した URL を追加する」は受動的な規則にすぎず、網羅性は担保しない。**Phase 1 の最初に必ず機械的に突合し、未追跡ページを列挙して、ハーネス設計に効くものを対象に加えること。**
+
+```bash
+# llms.txt の .md URL と url-metadata.json の URL を突合し、未追跡を列挙する
+grep -oE 'https://code\.claude\.com/docs/en/[a-z0-9/-]+\.md' "$W/pages/code.claude.com_docs_llms.txt" | sort -u > "$W/llms_urls.txt"
+python3 -c "import json;print('\n'.join(json.load(open('.patrol-cache/url-metadata.json'))['urls']))" | sort -u > "$W/tracked.txt"
+comm -23 "$W/llms_urls.txt" "$W/tracked.txt"   # ← 未追跡ページ
+```
+
 2. **キャッシュとの比較**: 各URLのページ内容を取得し、前回キャッシュのMD5ハッシュと比較
    - 変更なし → スキップ
    - 変更あり or 新規 → Phase 2の対象に追加
@@ -62,9 +71,17 @@ curl -sL --max-time 30 "$url" -o "$W/pages/$f"
 
 > **取得は並列化する（2026-12-17 巡回の反省）**: 70URL 超を逐次 `curl` すると Phase 1 だけで数分かかる。`xargs -P 8` 等で並列化すること。
 
+**取得スクリプトは一度ファイルに書き出してから `xargs` に渡す**（2026-12-18 巡回の事故から）。`sh -c` の中にクォート結合で `$W` を埋める形は **`xargs: command line cannot be assembled, too long` で 74 件中 3 件しか取得できなかった**。**スキルに載せるコマンドは、その回に実際に通った形で載せること。**
+
 ```bash
-# 並列取得の例
-cat "$W/urls.txt" | xargs -P 8 -I{} sh -c 'f=$(echo "{}" | sed "s|https://||; s|/|_|g"); curl -sL --max-time 30 "{}" -o "'"$W"'/pages/$f"'
+cat > "$W/fetch.sh" <<'EOF'
+#!/bin/sh
+W="$1"; url="$2"
+f=$(echo "$url" | sed 's|https://||; s|/|_|g')
+curl -sL --max-time 40 "$url" -o "$W/pages/$f"
+EOF
+chmod +x "$W/fetch.sh"
+xargs -P 10 -I{} "$W/fetch.sh" "$W" {} < "$W/urls.txt"
 ```
 
 6. **旧 `.patrol-cache/pages/` は差分の根拠にしない。むしろ削除してよい**（2026-12-17 巡回で確認: 91MB が残っており `md/`〔5MB〕との二重構造で毎回「どちらを見るか」の判断が要る。**使わないと決めたキャッシュは消して `md/` に一本化する**）。理由は、更新が追従しておらず、`url-metadata.json` のハッシュより古い内容が残っている（HTML ページはクライアント側描画のため本文を含まないこともある）。**差分の正は `url-metadata.json` のハッシュ**で、本文の真の差分は上記 `.patrol-cache/md/` との `diff`、それが無いページは「今回取得した `.md` 版 vs specs/ の記述」の突合で行う
@@ -97,6 +114,8 @@ cat "$W/urls.txt" | xargs -P 8 -I{} sh -c 'f=$(echo "{}" | sed "s|https://||; s|
 > 3. **「見出しに新設セクションがない」は深掘り見送りの根拠にならない**。2026-12-16 巡回は7ページ（`workflows` / `agent-teams` / `sandboxing` / `plugins` / `model-config` / `tools-reference` / `code-mode`）を見出し比較だけで見送った。見出し突合は**ノイズ群に対する最低ライン**であって、**実変更が確定しているページには不十分**である。見送る場合は必ず TODO に残し、次回 diff で最優先に確認する
 
 > **積み残し TODO は「収載する」か「価値がないという判断を specs に書いて閉じる」かで決着させる（2026-12-17 巡回で確立）**: `app-server.md`（約132KB）は3回連続で TODO に積まれ、積むだけでは消化されないことが実証された。4回目の今回は**精査したうえで「クライアント実装者向け RPC リファレンスでハーネス設計には効かない」という判断と、収載価値のある4事実だけを specs に書き、以後再掲しないと明記**して閉じた。**TODO を次回に送るのは「まだ読んでいない」場合だけ**にし、読んだなら結論（収載 or 不要の理由）を必ず specs かここに残すこと。読まずに3回送ったら、次回は他を後回しにしてでも着手する。
+
+> **「機能の削除」は diff の `-` 側に現れる（2026-12-18 巡回の反省）**: `SendFeedback`（Claude 起草フィードバック）は **2026-12-07 に削除**されていたのに、**11 日間 specs に機能解説として1節まるごと残っていた**。削除は changelog の `Removed` に出ないことがあり、ドキュメント本文では **「表の行が WARNING ブロックに置き換わる」「節の本文が丸ごと消えて1段落になる」**形で現れる。diff を読むとき `+` 側（追加）に目が行きがちで、`-` 側の大量削除を「文言整理」と見做してしまった。**diff の `-` 側に 10 行以上の塊があったら、文言整理ではなく機能削除を疑い、specs の該当節を探して廃止注記に差し替えること。** 設定キーや環境変数が1つ消えただけでも、それを managed settings や `env` に書いているハーネスは無効キーを抱える。
 
 > **specs にバージョン注記付きで書いた事実は反転し得る（2026-12-16 巡回の知見）**: `InstructionsLoaded` は「Project instructions 設定経由の AGENTS.md 直接読み込みでは発火しない（v2.1.277+）」と specs に書いてあったが、**v2.1.346 で発火するよう変更**されていた。バージョン注記があると「確認済みの確定事実」に見えてしまい、再確認の対象から外れやすい。**変更が検出されたページでは、specs の既存記述が今も正しいかを逆向きに検証する**こと。
 

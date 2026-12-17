@@ -1,5 +1,36 @@
 # harness-harness 更新履歴
 
+## 2026-12-18 — 巡回の自己評価と patrol-docs スキルへの反映
+
+`logs/evaluations/2026-12-18-patrol-docs-feedback.md` に自己評価を記録し、`.claude/skills/patrol-docs/SKILL.md` に反映した。
+
+### 今回の最大の学び: 巡回対象 URL が `llms.txt` の 1/3 しかなかった
+
+スキルは「`llms.txt` からドキュメント一覧を取得」と書いていたが、**実際には前回キャッシュの URL セットをそのまま再取得していただけ**で、一覧との突合をしていなかった。結果、**230 ページ中 74 件しか巡回対象になっておらず**、`permissions.md` / `permission-modes.md` / `ship-command.md` / `approvals*.md` / `pr-steward.md` / `worktrees.md` / `sessions.md` / `headless.md` / `sandbox-*.md` / `plugins/*.md` といった**ハーネス設計の中核ページが丸ごと未追跡**だった。
+
+**積み残し TODO #1 が3回消化されなかった根因もこれ**である。ページが巡回対象に入っていないので、「TODO に書いてあるから思い出す」以外に当たる経路が無かった。前回追記した「巡回中に発見した URL は追加する」は**偶然の発見を拾う受動的な規則**にすぎず、網羅性を担保しない。
+
+→ スキルの Phase 1 冒頭に **「`llms.txt` と `url-metadata.json` を `comm` で機械的に突合し、未追跡ページを列挙する」** を必須手順として明記した。今回この突合で 28 URL を追加し、対象は 74 → 102 になった。
+
+### その他のスキル反映
+
+- **取得スクリプトは一度ファイルに書き出してから `xargs` に渡す** — 前回スキルに書いた並列取得ワンライナー（`sh -c` にクォート結合で `$W` を埋める形）は **`xargs: command line cannot be assembled, too long` で 74 件中 3 件しか取得できなかった**。**スキルに載せるコマンドは、その回に実際に通った形で載せること**
+- **「機能の削除」は diff の `-` 側に現れる** — `SendFeedback` は 2026-12-07 に削除されていたのに 11 日間 specs に1節まるごと残っていた。削除は changelog の `Removed` に出ないことがあり、本文では「表の行が WARNING に置き換わる」「節が丸ごと消えて1段落になる」形で現れる。**diff の `-` 側に 10 行以上の塊があったら文言整理ではなく機能削除を疑う**
+
+### 構造的に機能し続けているもの
+
+- `.patrol-cache/md/` の本文キャッシュ（3回連続）
+- 「積み残し TODO は収載するか価値がないという判断を書いて閉じる」方式（2回目。今回 `ship-command*` / `approvals*` / `pr-steward*` を決着）
+- 「変更が検出されたページでは specs の既存記述を逆向きに検証する」（今回5点の訂正を生んだ）
+
+### 更新ファイル
+
+- `logs/evaluations/2026-12-18-patrol-docs-feedback.md` — 自己評価（新規）
+- `.claude/skills/patrol-docs/SKILL.md` — Phase 1 に `llms.txt` 突合の必須手順、並列取得スニペットの修正、Phase 2 に削除検出ルール
+- `kb/update-history.md` — 本エントリ
+
+---
+
 ## 2026-12-18 — 公式ドキュメント巡回
 
 ### 巡回の前提
