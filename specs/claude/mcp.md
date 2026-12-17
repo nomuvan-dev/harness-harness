@@ -1,6 +1,8 @@
 # Claude Code MCP 仕様書
 
-最終更新: 2026-12-16（**MCP サーバー由来スキル（Skills over MCP）を §8.15 として本格収載**（従来は §1.1 に1行のみ）。v2.1.347 で**クラウドプロバイダ対応**（Bedrock / Claude Platform on AWS / Google Cloud Agent Platform / Claude Models on Google Cloud / Microsoft Foundry、管理者が `disableDirectMcpSkills: false` を設定）が追加されたのを機に、承認・権限ルール・セキュリティスキャン・利用可否・非対応構成・MCP スキルで無視されるフロントマター・プラグインスキルとの使い分け・トラブルシュートを一括で反映。**`claude -p` / GitHub Actions / Agent SDK は非対応**。MCP タスクはフォーク内・VS Code / Desktop のサブエージェント内・両アプリの Bedrock / Vertex / Foundry に拡大（v2.1.347）。以下は 2026-12-13 巡回時の記録。v2.1.331〜v2.1.346 を反映: **MCP サーバー由来スキル（beta、v2.1.332）**、**`claude mcp add --web`（v2.1.335）**、**`claude mcp get` の秘密値 redact（v2.1.346）**、**バックグラウンド MCP ツール結果 50,000 文字超のファイル退避と `anthropic/maxResultSizeChars`（v2.1.346）**、**MCP 接続共有の既定化相当の変更とフックへの `built_in` フィールド（v2.1.337）**、`allowedMcpServers` が Artifacts サーバーをブロックしなくなった変更（v2.1.337））
+最終更新: 2026-12-18（**MCP イベントの購読を §8.2.1 として新規収載**（v2.1.345+、v2.1.349 で Pro / Max / Ultra のオプトイン beta として告知。`CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1`。**信頼できるサーバーのみ購読する**という公式の警告つき）。サーバーごとの `discoveryCache` キーも収載。以下は 2026-12-16 巡回時の記録。）
+
+前回: 2026-12-16（**MCP サーバー由来スキル（Skills over MCP）を §8.15 として本格収載**（従来は §1.1 に1行のみ）。v2.1.347 で**クラウドプロバイダ対応**（Bedrock / Claude Platform on AWS / Google Cloud Agent Platform / Claude Models on Google Cloud / Microsoft Foundry、管理者が `disableDirectMcpSkills: false` を設定）が追加されたのを機に、承認・権限ルール・セキュリティスキャン・利用可否・非対応構成・MCP スキルで無視されるフロントマター・プラグインスキルとの使い分け・トラブルシュートを一括で反映。**`claude -p` / GitHub Actions / Agent SDK は非対応**。MCP タスクはフォーク内・VS Code / Desktop のサブエージェント内・両アプリの Bedrock / Vertex / Foundry に拡大（v2.1.347）。以下は 2026-12-13 巡回時の記録。v2.1.331〜v2.1.346 を反映: **MCP サーバー由来スキル（beta、v2.1.332）**、**`claude mcp add --web`（v2.1.335）**、**`claude mcp get` の秘密値 redact（v2.1.346）**、**バックグラウンド MCP ツール結果 50,000 文字超のファイル退避と `anthropic/maxResultSizeChars`（v2.1.346）**、**MCP 接続共有の既定化相当の変更とフックへの `built_in` フィールド（v2.1.337）**、`allowedMcpServers` が Artifacts サーバーをブロックしなくなった変更（v2.1.337））
 
 前回: 2026-11-22（巡回更新。MCPタスクのクラウドセッション対応とサーバー実装者向け ttlMs / pollIntervalMs 推奨を反映）
 
@@ -220,6 +222,7 @@ v2.1.154: `claude mcp list` / `get` の出力がパイプされた場合、未�
 | キー | 説明 |
 |:--|:--|
 | `alwaysLoad` | `true` でそのサーバーのツールを tool-search のディファード化対象から外し常時ロード（v2.1.121）。v2.1.287 以降は `false` の明示指定でそのサーバーの**全ツール**を tool search 背後にディファード |
+| `discoveryCache` | **2026-12-18 巡回で収載**。`false` でそのサーバーだけを[ツール発見キャッシュ](https://code.claude.com/docs/en/mcp#scale-with-mcp-tool-search)の対象外にする（キャッシュ全体のオン / オフは `MCP_DISCOVERY_CACHE=1` / `0`。`0` は段階ロールアウトからのオプトアウトを意味する） |
 
 ### 3.6 接続の堅牢性
 
@@ -375,6 +378,29 @@ MCP `list_changed` 通知により、サーバーが利用可能なツール・�
 ### 8.2 チャンネル（プッシュメッセージ）
 
 MCP サーバーが `claude/channel` ケーパビリティを宣言し、`--channels` フラグでオプトインすると、外部イベント（CI結果、モニタリングアラート、チャットメッセージ等）をセッションにプッシュ可能。
+
+### 8.2.1 MCP イベントの購読（public beta。2026-12-18 巡回で specs 未収載を解消）
+
+**v2.1.345+**（changelog では v2.1.349 で「Pro / Max / Ultra のオプトイン beta として追加」と告知）。接続済みサーバーがイベント（ビルド完了等）を提供していれば、**Claude がそれを購読し、イベント到着時に作業を開始できる**。§8.2 のチャンネルが「サーバーがセッションにメッセージを push する」のに対し、こちらは**Claude 側からイベントを購読しに行く**。
+
+有効化は起動時の環境変数のみ:
+
+```bash
+CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
+```
+
+**要件（どれか一つでも欠けるとイベント用ツール自体が提供されない）**:
+
+- **アカウント**: Pro / Max / Ultra プランの claude.ai サインイン
+- **セッション**: ローカルの対話ターミナルセッションで、**Code Mode がオフ**（提供されないときは `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0` を設定して新しいセッションを開始する）
+- **接続**: LLM ゲートウェイを経由しない、かつ**機能フラグ取得が有効**
+- **モデル**: auto モードに対応したモデル
+- **サーバー**: **プロトコルリビジョン 2026-07-28** の HTTP または stdio サーバーで、`claude mcp add` や `.mcp.json` で追加したもの。**claude.ai コネクタは未対応**
+- **権限モード**: `bypassPermissions` / `dontAsk` では購読できない
+
+**解除**: Claude に頼むか、`/tasks` で購読を選んで `x`。**セッション終了・`/clear` でも終了**。購読時に Remote Control がオンだと**最大 30 分で終了**する。
+
+> **セキュリティ（公式が WARNING として明記）**: **信頼できるサーバーのイベントだけを購読すること**。イベントには他人が書いたテキスト（プロンプトインジェクション）が含まれうるうえ、**Claude は不在中に現在の権限でイベントに対して行動できる**。ハーネスで購読を前提にする場合は、権限モードを絞ったうえで `PreToolUse` / `PermissionRequest` フックによるゲートを併設する。
 
 ### 8.3 MCP プロンプト
 

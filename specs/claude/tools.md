@@ -1,6 +1,8 @@
 # Claude Code ツール仕様書
 
-最終更新: 2026-12-16（巡回更新。**v2.1.347 の Bash 権限まわりの破壊的変更2点と `rm` ガード新設を §3.1 に反映**: ①`xargs` 経由で実行されるコマンドが `Bash(rm *)` 等の allow ルールの対象外に、②Agent SDK / GitHub Actions ではシェル構文を含む read-only Bash コマンドにも許可が必要に、③macOS / Linux / WSL でホーム・ディスク全体・トップレベルシステムディレクトリの `rm` をスクリプト内からでも拒否。あわせて **`WebFetch` allow ルールがサブエージェント経由のページ取得をカバーしない問題が修正**（従来は auto モードが毎回レビューし、`Agent` への `ask` ルールで確認待ち・`claude -p` では失敗していた）。以前の記録: 2026-11-22 v2.1.330 時点の tools-reference WebFetch 節全面改稿に伴う「web-fetch サブエージェント」新設反映）
+最終更新: 2026-12-18（巡回更新。**新ツール `CodeHost`（v2.1.348+）を収載**し、**`SendFeedback` は 2026-12-07 に削除されたため §6 を廃止注記に差し替え**（`feedbackDrafts` / `CLAUDE_CODE_SEND_FEEDBACK` も同時削除）。`Artifact` は HTML のみ（Markdown が外れた）に訂正。**v2.1.349 で `sleep` を含むコマンドがブロックされず実行されバックグラウンドへ移るようになった一方、`PostToolUse` フックが出力をほとんど受け取らない**点を §3.1 に反映（`sleep` 待機の結果をフックで検査する設計は不成立。待機は `Monitor` へ）。以下は 2026-12-16 巡回時の記録。）
+
+前回: 2026-12-16（巡回更新。**v2.1.347 の Bash 権限まわりの破壊的変更2点と `rm` ガード新設を §3.1 に反映**: ①`xargs` 経由で実行されるコマンドが `Bash(rm *)` 等の allow ルールの対象外に、②Agent SDK / GitHub Actions ではシェル構文を含む read-only Bash コマンドにも許可が必要に、③macOS / Linux / WSL でホーム・ディスク全体・トップレベルシステムディレクトリの `rm` をスクリプト内からでも拒否。あわせて **`WebFetch` allow ルールがサブエージェント経由のページ取得をカバーしない問題が修正**（従来は auto モードが毎回レビューし、`Agent` への `ask` ルールで確認待ち・`claude -p` では失敗していた）。以前の記録: 2026-11-22 v2.1.330 時点の tools-reference WebFetch 節全面改稿に伴う「web-fetch サブエージェント」新設反映）
 
 公式ドキュメント: https://code.claude.com/docs/en/tools-reference
 
@@ -51,7 +53,8 @@ Claude Code の組み込みツール一覧。**ここに書かれたツール名
 | ツール | 権限 | 説明 |
 |:--|:--|:--|
 | `Agent` | No | サブエージェントを独立コンテキストで起動。Agent Teams 有効時、`name` 付き呼び出しはチームメイトを起動しうる |
-| `Artifact` | Yes | HTML / Markdown ファイルを claude.ai 上の非公開インタラクティブページ（Artifact）として公開 |
+| `Artifact` | Yes | **HTML ファイル**を claude.ai 上の非公開インタラクティブページ（Artifact）として公開（2026-12-18 巡回で訂正: 公式記述から Markdown が外れ HTML のみになった） |
+| `CodeHost` | Yes | **v2.1.348+**。GitLab / Bitbucket / Azure DevOps 上で、**ユーザー名義で**コメント投稿・スレッド解決・失敗チェックの再実行を行う。`/ship` / `/steward` のウォッチ中のみ提供（limited watch では提供されない）。2026-12-18 巡回で収載 |
 | `AskUserQuestion` | No | 選択式の質問。既定では回答するまで開いたまま（`askUserQuestionTimeout` で自動継続可）。**バックグラウンドセッション / screen reader モード / Remote Control 接続中の質問ではタイマー自体が開始されない**（2026-10 ドキュメント改訂で明文化）。端末がフォーカス報告に対応していてウィンドウがフォーカス中の間はカウントダウンが進まない。**自由入力で答えると Claude Code が中立的な言い回しでリレーする**ため「先に説明して」等の指示にも従う（2026-11-03 ドキュメント改訂で確認） |
 | `Bash` | Yes | シェルコマンド実行 |
 | `PowerShell` | Yes | PowerShell をネイティブ実行 |
@@ -107,7 +110,7 @@ Claude Code の組み込みツール一覧。**ここに書かれたツール名
 - タイムアウト: `BASH_DEFAULT_TIMEOUT_MS`（既定 2 分）と `BASH_MAX_TIMEOUT_MS`（既定 10 分の上限）。**per-command のタイムアウトは Claude が `timeout` 引数で指定する**ものでユーザーが個別設定するものではない
 - 出力: 実行中は作業ファイルへストリーム。**5 GB 超で kill**。成功時はおよそ 30,000 文字までインライン、超過分はセッションディレクトリのファイルパス（64 MiB で切り詰め）+ 冒頭プレビュー。失敗時はおよそ 10,000 文字までインライン。`BASH_MAX_OUTPUT_LENGTH` で読み戻し量を変更可（既定 30,000、上限 150,000）。**v2.1.261 以降は `bashOutputMaxChars` 設定（最大 128,000 文字）でインライン上限そのものを引き上げられる**（インライン上限と読み戻しウィンドウを同時に設定し、設定すると `BASH_MAX_OUTPUT_LENGTH` は無視される）。バックグラウンドタスクの出力は `taskOutputMaxChars`（同じく最大 128,000 文字）で設定する
 - **終了コード 1 が「正常な否定」として扱われるコマンド**: `grep`, `rg`, `egrep`, `fgrep`, `find`, `diff`, `test`, `[`, `git diff`, `git grep`。**このリスト外は exit 1 が情報的な否定でも失敗扱い**（`pgrep` / `jq -e` の no match、`cmp` のファイル相違等。2026-11-03 ドキュメント改訂で明文化）
-- バックグラウンド化: `run_in_background: true`。タイムアウトに達したコマンドも自動でバックグラウンドへ移される。ただし **`sleep` 始まりのコマンド**は自動バックグラウンド化されず停止される（2026-09-13 時点のリファレンス改訂で、以前記載されていた「`git` を含む」「完全にパースできない複合コマンド」の除外条件は削除され、`sleep` のみになった）。**v2.1.285 以降はバックグラウンドコマンドにも時間制限が適用**され、`timeout`（既定30分・最大2時間）に達すると停止し Claude に通知される（Bash / PowerShell 共通）。**v2.1.288 以降、この時間制限は無人セッション（`-p` / Agent SDK / CI / クラウド）限定**になり、ローカルの端末・デスクトップアプリ・VS Code セッションには制限がない（v2.1.288 より前は全セッションに適用）。制限はバックグラウンドに入った時点から起算され、フォアグラウンドから移行したコマンド（タイムアウト移行等）は移行時点から30分。`BASH_DEFAULT_TIMEOUT_MS` を 1800000（30分）超に設定すると既定を、`BASH_MAX_TIMEOUT_MS` を 7200000（2時間）超に設定すると最大を引き上げられる（どちらも短縮は不可。2026-10-02 巡回で tools-reference に詳細節化を確認）。`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` または bare モードで自動バックグラウンド化自体を無効化できる（タイムアウト到達コマンドは停止）。テキストプロンプトの `-p` 実行では既定・移行時とも**10分**（`--input-format stream-json` なら30分）。バックグラウンドへ移されたコマンド内の `cd` / `pushd` / `popd` / `chdir` は**持ち越されず**、結果に `Session cwd remains <dir>` が明記される（2026-11-03 ドキュメント改訂で確認）
+- バックグラウンド化: `run_in_background: true`。タイムアウトに達したコマンドも自動でバックグラウンドへ移される。**（v2.1.349 で変更。2026-12-18 巡回で反映）長い `sleep` を含むコマンドもブロックされずに実行されるようになり、タイムアウト時またはユーザーがメッセージを送った時点でバックグラウンドへ移る**（全プロバイダ）。ただし**バックグラウンドへ移った `sleep` 入りコマンドに対しては `PostToolUse` フックが出力をほとんど / 全く受け取らない**。`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` で回避できるが**バックグラウンドタスク全体が無効になる**。**`sleep` を使う待機コマンドの結果を `PostToolUse` フックで検査するハーネスは成立しなくなるので、待機は `Monitor` ツールに寄せること**。〔以下は v2.1.349 より前の記述〕ただし **`sleep` 始まりのコマンド**は自動バックグラウンド化されず停止される（2026-09-13 時点のリファレンス改訂で、以前記載されていた「`git` を含む」「完全にパースできない複合コマンド」の除外条件は削除され、`sleep` のみになった）。**v2.1.285 以降はバックグラウンドコマンドにも時間制限が適用**され、`timeout`（既定30分・最大2時間）に達すると停止し Claude に通知される（Bash / PowerShell 共通）。**v2.1.288 以降、この時間制限は無人セッション（`-p` / Agent SDK / CI / クラウド）限定**になり、ローカルの端末・デスクトップアプリ・VS Code セッションには制限がない（v2.1.288 より前は全セッションに適用）。制限はバックグラウンドに入った時点から起算され、フォアグラウンドから移行したコマンド（タイムアウト移行等）は移行時点から30分。`BASH_DEFAULT_TIMEOUT_MS` を 1800000（30分）超に設定すると既定を、`BASH_MAX_TIMEOUT_MS` を 7200000（2時間）超に設定すると最大を引き上げられる（どちらも短縮は不可。2026-10-02 巡回で tools-reference に詳細節化を確認）。`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` または bare モードで自動バックグラウンド化自体を無効化できる（タイムアウト到達コマンドは停止）。テキストプロンプトの `-p` 実行では既定・移行時とも**10分**（`--input-format stream-json` なら30分）。バックグラウンドへ移されたコマンド内の `cd` / `pushd` / `popd` / `chdir` は**持ち越されず**、結果に `Session cwd remains <dir>` が明記される（2026-11-03 ドキュメント改訂で確認）
 - Linux / WSL では `CLAUDE_CODE_TOOL_MEMORY_LIMIT`（例 `4G`）で Bash / PowerShell、および **v2.1.246 以降は Monitor** ツールコマンド全体のメモリ上限を cgroup で設定できる。**セッション内の全コマンド合算**で、値変更の反映には再起動が必要（v2.1.246 より前は Monitor は上限外）
 - v2.1.246 以降、`CLAUDE_CODE_TOOL_MEMORY_CGROUP_EXCLUDE` で Claude Code が起動する他種別のプロセス（`mcp` / `lsp` / `hooks` / `plugin` / `helper` / `agent`）も同じ上限の対象にできる。列挙した種別が**除外**され、それ以外は上限対象。`none` で全種別対象、`all-new` で Bash / PowerShell / Monitor のみ対象。未設定時の対象集合はサーバー配信の構成に従って変動する。権限ゲート系フック（およびそれが呼ぶ MCP サーバー）は常に除外される
 
@@ -329,46 +332,15 @@ Bedrock・Claude Platform on AWS・Vertex・Foundry・**クラウドゲートウ
 
 ---
 
-## 6. `SendFeedback`（Claude 起草フィードバック）
+## 6. `SendFeedback`（Claude 起草フィードバック）— **2026-12-07 に廃止**
 
-v2.1.238 以降。Claude が Claude Code へのフィードバックレポートを起草し、
-**ローカルの `~/.claude/feedback/drafts/`** に保存する。ユーザーが送信を選ぶまで Anthropic へは何も送られない。
-
-Claude が起草する契機:
-
-- ツールやコマンドが繰り返し失敗する
-- 依頼に対応できなかった
-- ユーザーがミスを指摘した、または Claude 自身がミスに気づいた
-- ユーザーが明示的にフィードバック提出を求めた
-
-### 6.1 ユーザー側の体験
-
-- 起草されるとプロンプト上部にタイトル入りのカードが出る（`1` = レビュー、`2` を 2 回 = そのまま送信、`0` = 却下）。却下してもドラフトはキューに残る
-- カードは既定で **1 セッションあたり最大 3 枚**（サーバー側で調整されうる）。上限後や `feedbackDrafts: "quiet"` ではプロンプトフッターに件数だけ出る
-- `/feedback`（引数なし）で全セッション分のドラフトキューを開き、タイトル / area / details の編集、**Send transcript** の yes / no 切替、送信 / 破棄ができる。`w` で通常のフィードバックダイアログ。引数付き `/feedback` と `/bug` はダイアログを直接開く
-- 送信内容: タイトル / area / details、環境情報（バージョン・OS・モデル）、直近の API リクエスト ID、**Send transcript = yes のときのみ**会話トランスクリプト。カードからの送信ではトランスクリプトは含まれない
-- ドラフトは 30 日（`cleanupPeriodDays` がそれより短ければそちら）で失効。キューは全セッション合計 10 件で、11 件目で最古が削除される。キューにドラフトを残したまま `/exit` するとレビューか破棄かを尋ねられる
-
-### 6.2 無効化
-
-| 手段 | 効果 |
-|:--|:--|
-| `/config` の **Claude-drafted feedback** → `off`（= `feedbackDrafts: "off"`） | ツール自体を提供しない |
-| `feedbackDrafts: "quiet"` | 起草は続けるがカードを出さない |
-| `CLAUDE_CODE_SEND_FEEDBACK=0` | そのセッションのみ無効 |
-| `DISABLE_FEEDBACK_COMMAND=1` / `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | `/feedback` ごと無効 |
-
-`feedbackDrafts` は **user または managed 設定のみ**（project / local は無視）。managed が優先する。
-
-### 6.3 提供されない条件
-
-- 非対話 `-p` 実行・Agent SDK（キューをレビューする画面がない）
-- クラウドセッション（Claude Code on the web 等。ローカルのキューに書けない）
-- Bedrock / Claude Platform on AWS / Google Cloud Agent Platform / Microsoft Foundry
-- feature-flag fetching を切っているセッション
-- 製品フィードバックを無効化した組織、ゼロデータ保持（ZDR）組織、HIPAA 構成が適用された組織（2026-10-06 ドキュメント改訂で HIPAA を追加）
-
----
+> **（2026-12-18 巡回で反映）本機能は 2026-12-07 に削除された。**
+>
+> `SendFeedback` ツール、ドラフトカード、`/feedback` のドラフトキューがすべて廃止され、設定キー `feedbackDrafts` と環境変数 `CLAUDE_CODE_SEND_FEEDBACK` も同時に削除された（公式ドキュメントは該当節を WARNING ブロックに置き換え）。フィードバックは `/feedback` でユーザー自身が書いて送る形のみになった。
+>
+> **未送信のドラフトは `~/.claude/feedback/drafts/` に JSON として残る**。最終保存から 30 日（`cleanupPeriodDays` がそれより短ければその期間）で自動クリーンアップの対象になる。
+>
+> **ハーネス観点**: `feedbackDrafts` / `CLAUDE_CODE_SEND_FEEDBACK` を managed settings や `env` ブロックに書いているハーネスは**無効キーを抱えている**状態なので削除すること。`SendFeedback` を対象にした権限ルールやフック matcher も同様に無効。
 
 ## 参考リンク
 

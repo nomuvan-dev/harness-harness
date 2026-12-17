@@ -1,6 +1,8 @@
 # Claude Code Hooks 仕様書
 
-最終更新: 2026-12-16（巡回更新。**`InstructionsLoaded` の AGENTS.md 直接読み込み時の挙動を訂正**（v2.1.346 以降は発火する）。v2.1.347 のフック関連修正3点も確認: `SessionStart` フックが `CLAUDE_ENV_FILE` へ追記する際に resume / compaction のたびに同じ行を重複追加し全 Bash コマンドが失敗し得た問題、`/clear` 後に `SessionStart` フックメッセージが出ない問題と `mcp_tool` フックのプレーンテキスト出力が Claude に届かない問題、プラグインの `InstructionsLoaded` フックが `claude -p` 起動時に走らない問題。また **`watchPaths` に巨大ディレクトリを指定すると入力が数秒固まる問題**も修正済み。以前の記録: 2026-11-22 スキルフックのライフサイクル明文化、managed PostToolUse の失敗呼び出し後実行、web-fetch サブエージェントの SubagentStart/Stop 制限）
+最終更新: 2026-12-18（巡回更新。**v2.1.349 のフック関連変更を反映**: ①**`ConfigChange` の `skills` matcher が `.claude/commands/` と `.claude/agents/` の Markdown 変更でも発火する**（§2.3）、②**`permissionDecision: "defer"` を1応答で複数返した場合、pending は最大1件で残りは拒否され Claude に再呼び出しが促される**（§「defer の動作」）。**対話ターミナルのメイン会話で `defer` を返すと通常の権限フローに流れる**、③**フックが継承しない環境変数に `CLAUDE_CODE_OAUTH_TOKEN` が明記された** — **フック / Bash コマンド内から `claude -p` を起動する設計は `Not logged in` で失敗しうるので資格情報を明示設定する**、④`CLAUDE_PLUGIN_ROOT` / `CLAUDE_PLUGIN_DATA` を読めるのは**プラグインのフックスクリプトだけ**と訂正、⑤`StopFailure` の `cloud_credential_error` は Azure 資格情報では v2.1.317+、⑥`PermissionRequest` の決定オブジェクトは mcp_tool フックからも返せる。以下は 2026-12-16 巡回時の記録。）
+
+前回: 2026-12-16（巡回更新。**`InstructionsLoaded` の AGENTS.md 直接読み込み時の挙動を訂正**（v2.1.346 以降は発火する）。v2.1.347 のフック関連修正3点も確認: `SessionStart` フックが `CLAUDE_ENV_FILE` へ追記する際に resume / compaction のたびに同じ行を重複追加し全 Bash コマンドが失敗し得た問題、`/clear` 後に `SessionStart` フックメッセージが出ない問題と `mcp_tool` フックのプレーンテキスト出力が Claude に届かない問題、プラグインの `InstructionsLoaded` フックが `claude -p` 起動時に走らない問題。また **`watchPaths` に巨大ディレクトリを指定すると入力が数秒固まる問題**も修正済み。以前の記録: 2026-11-22 スキルフックのライフサイクル明文化、managed PostToolUse の失敗呼び出し後実行、web-fetch サブエージェントの SubagentStart/Stop 制限）
 
 公式ドキュメント: https://code.claude.com/docs/en/hooks
 
@@ -32,7 +34,7 @@ CLAUDE.md の指示は助言的だが、Hooks は**決定論的**であり確実
 | `PostToolUseFailure` | ツール失敗後。**未知ツール名・スキーマ / ツール固有検証に落ちた入力は `tool_use_error` としてフック実行前に返されるため `PreToolUse` も本イベントも発火しない**。権限拒否は `PreToolUse` は発火するが本イベントは発火せず `PermissionDenied` が担当（2026-11-12 巡回で反映） | No | ツール名 |
 | `PostToolBatch` | 並列ツール呼び出しのバッチ全体が解決した後、次のモデル呼び出し前 | Yes | matcher非サポート（全バッチで発火） |
 | `Stop` | Claude の応答完了時（**ユーザー割り込みによる停止では発火しない**。API エラーは `StopFailure`） | Yes | - |
-| `StopFailure` | APIエラー発生時 | No | `rate_limit`, `authentication_failed`, `oauth_org_not_allowed`, `account_on_hold`, `billing_error`, `invalid_request`, `model_not_found`, `server_error`, `cloud_credential_error`, `max_output_tokens`, `unknown`（`account_on_hold` は 2026-09-02 の公式ドキュメント改訂で追加。`cloud_credential_error` のマッチは **v2.1.267+** — それ以前は credential ロード失敗が `server_error` / `unknown` で報告されていた。**`overloaded` は 2026-11-18 巡回で公式リストから削除を確認**〔過負荷はおそらく `server_error` 等に統合〕） |
+| `StopFailure` | APIエラー発生時 | No | `rate_limit`, `authentication_failed`, `oauth_org_not_allowed`, `account_on_hold`, `billing_error`, `invalid_request`, `model_not_found`, `server_error`, `cloud_credential_error`, `max_output_tokens`, `unknown`（`account_on_hold` は 2026-09-02 の公式ドキュメント改訂で追加。`cloud_credential_error` のマッチは **v2.1.267+**（**Azure 資格情報は v2.1.317+**。2026-12-18 巡回で追加） — それ以前は credential ロード失敗が `server_error` / `unknown` で報告されていた。**`overloaded` は 2026-11-18 巡回で公式リストから削除を確認**〔過負荷はおそらく `server_error` 等に統合〕） |
 | `PermissionDenied` | Auto Mode分類器が拒否した後（verdict なしの拒否を含む） | No | ツール名 |
 | `SessionEnd` | セッション終了時 | No | `clear`, `resume`, `logout`, `prompt_input_exit`, `other`（**v2.1.234 で `bypass_permissions_disabled` を廃止**。Claude Code は送出しなくなったため matcher から削除すること） |
 
@@ -51,7 +53,7 @@ CLAUDE.md の指示は助言的だが、Hooks は**決定論的**であり確実
 |:--|:--|:--|:--|
 | `Notification` | 通知送信時 | No | `permission_prompt`（ツール承認に加え、**サンドボックスコマンドのネットワークリクエスト承認**も対象。ターミナルセッションでは v2.1.246 以降）, `idle_prompt`（応答完了約60秒後、未入力のとき。**バックグラウンドエージェント〔バックグラウンドサブエージェント等〕が実行中の間は発火しない**〈2026-10 ドキュメント改訂で明文化〉）, `auth_success`, `elicitation_dialog`, `agent_needs_input`（バックグラウンドエージェントが入力待ちになったとき。**v2.1.248 以降、agent team のチームメイト用ターミナル設定の質問**、さらに **auto mode の分類器リクエスト課金通知**〈2026-10 ドキュメント改訂〉に対しても、一定時間ユーザーが入力しないと発火する）, `agent_completed`（バックグラウンドエージェント通知、v2.1.198）, `elicitation_url_dialog`, `elicitation_complete`, `elicitation_response`, `quota_auto_resume_fired` / `quota_auto_resume_stale` / `quota_auto_resume_disabled`（利用上限リセット後の自動継続、v2.1.234+。2026-11-12 巡回でバージョン訂正）, `auth_storage_failure`（サインインは完了したが新しい credential を credential storage に保存できなかったとき。v2.1.288+。2026-11-07 巡回で反映）, `plugin_notification`（mod が `$.ui.notify` で通知を出したとき。`title` は mod が設定しなければ mod 名。2026-11-05 巡回で反映）。`preferredNotifChannel`（`notifications_disabled` 含む）は通知の見せ方のみを変え、フックは常に発火する。canUseTool コールバックにプロンプトを送るセッション（Claude Desktop / VS Code 拡張）では `permission_prompt` は要求から約6秒後に発火し（タイプしても延期されない）、`CLAUDE_CODE_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS=1` で無効化できる（2026-11-05 巡回で反映）。**ターミナルセッションでも `permission_prompt` / `elicitation_dialog` / `elicitation_url_dialog` は約6秒タイプしないと発火しない**（プロンプト表示でタイマー開始、打鍵ごとに延期。権限要求への即時反応が必要なら `PermissionRequest` を使う）。`idle_prompt` は利用上限リセット待機中は送られない（待機が自然終了すると代わりに `quota_auto_resume_*` が発火）。canUseTool セッションではユーザーまたは `PermissionRequest` フックが先に答えると `permission_prompt` は走らない（**v2.1.233 より前はこれらのセッションで発火しなかった**）（2026-11-12 巡回で反映） |
 | `MessageDisplay` | アシスタントメッセージ表示時 | No（transform/hide可） | - | アシスタントメッセージのテキストを変換または非表示にできる（v2.1.152） |
-| `ConfigChange` | 設定ファイル変更時 | Yes | `user_settings`, `project_settings`, `local_settings`, `policy_settings`, `skills` |
+| `ConfigChange` | 設定ファイル変更時 | Yes | `user_settings`, `project_settings`, `local_settings`, `policy_settings`, `skills`（**2026-12-18 巡回で対象拡大を確認**: `skills` は `.claude/skills/` だけでなく **user / project の `.claude/commands/` と `.claude/agents/` 配下の Markdown 変更でも発火する**。スキル・コマンド・サブエージェントの編集を一括で検知するフックが書ける一方、**「スキルだけを対象にしたい」フックは matcher だけでは絞れない**ので入力のパスで判定すること）。policy_settings は `managed-settings.json` と `managed-settings.d/` の変更時のみ |
 | `InstructionsLoaded` | CLAUDE.md/rules読み込み時 | No | `session_start`, `nested_traversal`, `path_glob_match`, `include`, `compact` |
 | `CwdChanged` | **メイン会話のシェルコマンド**がワーキングディレクトリを変更したとき | No | matcher非サポート（毎回発火）。`CLAUDE_ENV_FILE` に書いた変数は**次の CwdChanged イベントでクリアされる**（FileChanged で書いた変数も同様。2026-09-13 リファレンス改訂で明文化） |
 | `DirectoryAdded` | `/add-dir` または SDK `register_repo_root` でセッション途中に作業ディレクトリが登録された後。`--add-dir` 起動フラグ・`/permissions` Workspace タブからの追加・既存作業ディレクトリ内の追加では発火しない。追加完了後にバックグラウンドで実行（追加はフックを待たない。ブロック不可） | No | `slash_command`（`/add-dir`）, `register_repo_root`（SDK control request）（matcher は 2026-11-05 巡回で反映。v2.1.219〜） |
@@ -182,7 +184,7 @@ CLAUDE.md の指示は助言的だが、Hooks は**決定論的**であり確実
 **イベント別のハンドラタイプ対応（2026-11-05 巡回で反映）**:
 
 - **全5タイプ（command / http / mcp_tool / prompt / agent）対応**: `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PostToolBatch`, `PermissionDenied`, `Stop`, `SubagentStop`, `UserPromptSubmit`, `UserPromptExpansion`, `TaskCreated`, `TaskCompleted`, `TeammateIdle`
-- **`PermissionRequest`**: agent 以外の4タイプ（agent フックはスキップされ権限フローは変わらない）
+- **`PermissionRequest`**: agent 以外の4タイプ（agent フックはスキップされ権限フローは変わらない）。**決定オブジェクトを返せるのは command / HTTP / mcp_tool フック**（2026-12-18 巡回で mcp_tool が追記されたのを確認。従来の公式記述は command / HTTP のみだった）
 - **command / http / mcp_tool のみ**: `ConfigChange`, `CwdChanged`, `DirectoryAdded`, `Elicitation`, `ElicitationResult`, `FileChanged`, `InstructionsLoaded`, `MessageDisplay`, `Notification`, `PreCompact`, `PostCompact`, `PreModelSwitch`, `PostModelSwitch`, `SessionEnd`, `StopFailure`, `SubagentStart`, `WorktreeCreate`, `WorktreeRemove`
 - **`SessionStart` / `Setup`**: command と mcp_tool のみ（http / prompt / agent 非サポート。Setup の mcp_tool は常にスキップ、起動時 SessionStart の mcp_tool もスキップ — §3.5 参照）
 
@@ -211,7 +213,7 @@ CLAUDE.md の指示は助言的だが、Hooks は**決定論的**であり確実
 }
 ```
 
-**exec form / shell form（2026-11-12 巡回で反映）**: `args` の有無で形式が決まる。exec form（`args` あり）は `command` を PATH 上の実行ファイルとして解決し**シェル非経由**で直接 spawn する（各 `args` 要素はそのまま 1 引数、トークナイズなし）。shell form（`args` なし）はシェル（macOS/Linux は `sh -c`、Windows は Git Bash、不在なら PowerShell）に文字列を渡す。Windows の `.cmd` / `.bat` シム（npx / eslint 等が `node_modules/.bin` に置くもの）は実行ファイルでないため exec form では起動できず、`"command": "node", "args": ["…/eslint.js"]` のように node + スクリプトパスで呼ぶ。両形式とも `CLAUDE_PROJECT_DIR` / `CLAUDE_PLUGIN_ROOT` / `CLAUDE_PLUGIN_DATA` を環境変数としてエクスポートする。`${user_config.*}` 置換は exec form のみ。パスなしのコマンド名（bare name）に空白を含むと警告が出る。
+**exec form / shell form（2026-11-12 巡回で反映）**: `args` の有無で形式が決まる。exec form（`args` あり）は `command` を PATH 上の実行ファイルとして解決し**シェル非経由**で直接 spawn する（各 `args` 要素はそのまま 1 引数、トークナイズなし）。shell form（`args` なし）はシェル（macOS/Linux は `sh -c`、Windows は Git Bash、不在なら PowerShell）に文字列を渡す。Windows の `.cmd` / `.bat` シム（npx / eslint 等が `node_modules/.bin` に置くもの）は実行ファイルでないため exec form では起動できず、`"command": "node", "args": ["…/eslint.js"]` のように node + スクリプトパスで呼ぶ。両形式とも同じパスプレースホルダに対応し、スクリプトは `CLAUDE_PROJECT_DIR` を環境変数として読める。**`CLAUDE_PLUGIN_ROOT` / `CLAUDE_PLUGIN_DATA` を読めるのはプラグインのフックスクリプトだけ**（2026-12-18 巡回で訂正。従来は「両形式とも3変数すべてをエクスポートする」と記載していた）。`${user_config.*}` 置換は exec form のみ。パスなしのコマンド名（bare name）に空白を含むと警告が出る。
 
 **終了コード**:
 - `0`: 成功（stdout の JSON をパース）
@@ -246,7 +248,15 @@ CLAUDE.md の指示は助言的だが、Hooks は**決定論的**であり確実
 
 > **ハンドラの作業ディレクトリ（ドキュメント追記）**: ハンドラはカレントディレクトリで Claude Code の環境を引き継いで実行される。**カレントディレクトリが既に存在しない場合**（別シェルがセッション中に worktree や一時ディレクトリを削除した等）、Claude Code は「セッションを開始したディレクトリ → プロジェクトルート → ホームディレクトリ → システム一時ディレクトリ」の順に、存在する最初のものから command フックを実行し、警告を記録する。
 
-> **`$CLAUDE_MODEL` は存在しない**。フックからモデルを知るには `SessionStart` の `model` フィールド（常に含まれるとは限らない）か、`PreModelSwitch` / `PostModelSwitch` の `from_model` / `to_model` を使う。`$ANTHROPIC_MODEL` はシェルで設定した場合に読めるが、セッション中に `/model` で切り替えても値は変わらない。フックプロセスは親環境を継承するが、Claude Code が全サブプロセスから除去する `OTEL_*` エクスポータ変数と、`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` のときに除去される変数は除く。HIPAA 構成が適用されたセッションでは、Anthropic 資格情報もフック環境から除去される（2026-10-06 ドキュメント改訂）。
+> **`$CLAUDE_MODEL` は存在しない**。フックからモデルを知るには `SessionStart` の `model` フィールド（常に含まれるとは限らない）か、`PreModelSwitch` / `PostModelSwitch` の `from_model` / `to_model` を使う。`$ANTHROPIC_MODEL` はシェルで設定した場合に読めるが、セッション中に `/model` で切り替えても値は変わらない。フックプロセスは親環境を継承するが、Claude Code が除去する変数がある（2026-12-18 巡回で一覧が明文化）:
+>
+> - 全サブプロセスから除去される `OTEL_*` エクスポータ変数
+> - **`CLAUDE_CODE_OAUTH_TOKEN`**（公式 Anthropic プラグインの一部のフックは `ANTHROPIC_AUTH_TOKEN` として受け取れる）
+> - ほとんどのフックでは、`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` のときに scrub が除去する変数
+>
+> HIPAA 構成が適用されたセッションでは、Anthropic 資格情報もフック環境から除去される（2026-10-06 ドキュメント改訂）。
+>
+> **フックや Bash コマンドの中から `claude -p` を起動する設計の落とし穴（2026-12-18 巡回で反映）**: scrub をオフにしていても `claude -p` は `CLAUDE_CODE_OAUTH_TOKEN` を継承しない。`Not logged in` で失敗する場合は、そのフック / コマンド内で `ANTHROPIC_API_KEY` 等の資格情報を明示的に設定すること。**ハーネスから入れ子の `claude -p` を呼ぶフック（レビュー自動化・要約生成等）はこの前提で組む**。
 
 
 ### 3.2 HTTP ハンドラ
@@ -673,7 +683,9 @@ v2.1.133 以降、ツール実行コンテキストを持つイベント（`PreT
 
 **auto モードでの PreToolUse `"ask"`（2026-10-30 ドキュメント改訂で節新設）**: auto モードでは PreToolUse フックの `"ask"` は通常そのまま権限プロンプトに送られ、分類器は判定しない。例外が 2 つ — ①**Claude Code 自身のチェックにも引っかかる呼び出し**（保護パスへの書き込み、サンドボックス外実行の要求など）は、プロンプト表示前に分類器が**拒否だけは**できる（承認された場合は通常どおりプロンプトへ）。②**`SubagentHandback`**（サブエージェントのレポート納品ツール）はプロンプトを出さず、分類器が反対しても実行される。`SubagentHandback` を止めるには `"deny"` を返す — サブエージェントは最大 3 回「レポート未納品、再呼び出しせよ」と告げられ、フックが拒否し続けるとレポート未納品のままサブエージェントが終了し、待っていた会話にその旨の注記が入る。
 
-**`permissionDecision: "defer"` の動作（2026-10 ドキュメント改訂で詳細化）**: `"defer"` は `claude -p` をサブプロセスとして動かし JSON 出力を読む統合（Agent SDK アプリ、Claude Code 上のカスタム UI 等）向け。ツール呼び出しで Claude を一時停止し、呼び出し側が自前の UI で入力を集めてから再開させる。**`-p` の非対話モードでのみ有効**で、対話セッションでは警告をログして無視される。典型例は `AskUserQuestion`（答えるターミナルが無い場合）。
+**`permissionDecision: "defer"` の動作（2026-10 ドキュメント改訂で詳細化）**: `"defer"` は `claude -p` をサブプロセスとして動かし JSON 出力を読む統合（Agent SDK アプリ、Claude Code 上のカスタム UI 等）向け。ツール呼び出しで Claude を一時停止し、呼び出し側が自前の UI で入力を集めてから再開させる。**`-p` の非対話モード向け**の機能で、**対話ターミナルセッションのメイン会話で `"defer"` を返した場合は、その呼び出しは通常の権限フローに流れる**（2026-12-18 巡回で文言改訂。従来は「警告をログして無視される」）。典型例は `AskUserQuestion`（答えるターミナルが無い場合）。
+
+**1 返信で複数のツール呼び出しを defer した場合（v2.1.349 で挙動変更。2026-12-18 巡回で反映）**: pending のまま残るのは**最大 1 件**で、`deferred_tool_use` はフックが最初に defer した呼び出しを指す。**残りの defer した呼び出しは拒否され、Claude に「もう一度呼べ」と伝えられる**ため、フックは再試行された呼び出しに対して再度走る（v2.1.349 より前は、1 件を保持して残りを実行しなかった）。さらに **Claude Code が応答をストリーミングなしで再試行した場合は、defer した呼び出しをすべて拒否して Claude に再呼び出しを促す**ので pending は 1 件も残らない（v2.1.349 より前は通常の権限フローに流れていた）。**defer を使う統合は「1 ターン 1 defer」を前提に、再呼び出しに冪等に答えられるフックを書くこと**。
 
 - フックが `"defer"` を返すとツールは実行されず、ターンが `stop_reason: "tool_deferred"` の結果で終了する（pending のツール呼び出しはトランスクリプトに残る）。結果の `deferred_tool_use` オブジェクトにツールの `id` / `name` / `input`（実行前に Claude が生成したパラメータ）が入る
 - 呼び出し側は `claude -p --resume <session-id>` で再開する。同じツール呼び出しで `PreToolUse` が**再発火**するので、`"allow"`＋`updatedInput` で回答を渡してツールを実行させる（答えがまだ無ければ再度 `"defer"` も可。プロンプト無しで再開し続け、`"allow"` / `"deny"` でループを抜ける）
