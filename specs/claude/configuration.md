@@ -1,6 +1,8 @@
 # Claude Code 設定仕様書
 
-最終更新: 2026-12-16（巡回更新。**v2.1.347 の破壊的変更3点を反映**: ①**`CLAUDE_CONFIG_DIR` 設定時に `~/.claude` の指示が読み込まれなくなった**（§1.1 の警告ブロック参照。グローバル CLAUDE.md 前提の複数プロファイル運用は要修正）、②**`Bash(rm *)` / `Bash(sed *)` 等の allow ルールが `xargs` 経由実行をカバーしなくなった**（§2.3 permissions 参照）、③**Agent SDK / GitHub Actions ではシェル構文を含む read-only Bash コマンドにも許可が必要**に。あわせて managed キー `disableDirectMcpSkills` / `inferenceIdpOidc` と、macOS / Linux / WSL の `rm` ガード新設を収載。以下は 2026-12-13 巡回時の記録。v2.1.331〜v2.1.346 で追加された設定キーを反映: `lockedEffortLevel` / `customHeadersHelper` / `permissions.webFetchAllowRulesSkipAsk` / `sandbox.allowManagedExcludedCommandsOnly` / `sandbox.allowNewRepositories` / `sandbox.credentials.preset` / `allowedAdminConsoleOrgUUIDs` / `disableWindowsBashCommandSplit` / `modelPricing` の新キー、環境変数 `BASH_DEFAULT_BACKGROUND_TIMEOUT_MS` / `OTEL_LOG_SYSTEM_PROMPTS` / `CLAUDE_CODE_RETRY_WATCHDOG_MAX_SUBAGENT_MODEL_LIMIT_WAIT_MS` / `CLAUDE_CODE_DISABLE_RESPONSE_COMPRESSION` / `CLAUDE_CODE_WEBFETCH_SILENCE_MS` / `CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR` / `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG` / `CLAUDE_CODE_DISABLE_POWERSHELL_PARSER_OVERLAP` / `CLAUDE_CODE_DISABLE_SHELL_HEAD_START` / `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`。**重要な既定変更**: サンドボックス化コマンドが保存済み credential を既定で読めなくなった〔v2.1.341〕、`sandbox.autoAllowBashIfSandboxed` が auto モードの検査を免除しなくなった〔v2.1.345〕、auto-compact 既定が 1M モデルで約 400K へ〔v2.1.334〕）
+最終更新: 2026-12-18（巡回更新。**v2.1.349 の設定・サンドボックス・プラグイン関連の変更を反映**: ①**サンドボックス化セッションがシェル起動ファイルを空フォルダで実行する（macOS / Linux）＝プロジェクト限定のエイリアス・関数が読み込まれない**ほか、ネットワークプロンプトの流れ変更・末尾空白パスの扱い（§2.3 の警告ブロック）、②**プラグインの自動取得が止まった**（`enabledPlugins` の行参照。**リポジトリに書けば clone 直後に入る前提のハーネス配布は要手順追加**）、③`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` の既定が 20 → 64（メモリ 4 GB 以下は 32）、④新環境変数9件（`CLAUDE_CODE_WEB_SEARCH_MODEL` ほか）、⑤新設定キー `allowMobileSimulatorToolsOutsideSandbox` / `showNotificationPreviews`、⑥**`feedbackDrafts` と `CLAUDE_CODE_SEND_FEEDBACK` は 2026-12-07 に削除**、⑦`theme` 既定と `idleCompaction` の意味を訂正。以下は 2026-12-16 巡回時の記録。）
+
+前回: 2026-12-16（巡回更新。**v2.1.347 の破壊的変更3点を反映**: ①**`CLAUDE_CONFIG_DIR` 設定時に `~/.claude` の指示が読み込まれなくなった**（§1.1 の警告ブロック参照。グローバル CLAUDE.md 前提の複数プロファイル運用は要修正）、②**`Bash(rm *)` / `Bash(sed *)` 等の allow ルールが `xargs` 経由実行をカバーしなくなった**（§2.3 permissions 参照）、③**Agent SDK / GitHub Actions ではシェル構文を含む read-only Bash コマンドにも許可が必要**に。あわせて managed キー `disableDirectMcpSkills` / `inferenceIdpOidc` と、macOS / Linux / WSL の `rm` ガード新設を収載。以下は 2026-12-13 巡回時の記録。v2.1.331〜v2.1.346 で追加された設定キーを反映: `lockedEffortLevel` / `customHeadersHelper` / `permissions.webFetchAllowRulesSkipAsk` / `sandbox.allowManagedExcludedCommandsOnly` / `sandbox.allowNewRepositories` / `sandbox.credentials.preset` / `allowedAdminConsoleOrgUUIDs` / `disableWindowsBashCommandSplit` / `modelPricing` の新キー、環境変数 `BASH_DEFAULT_BACKGROUND_TIMEOUT_MS` / `OTEL_LOG_SYSTEM_PROMPTS` / `CLAUDE_CODE_RETRY_WATCHDOG_MAX_SUBAGENT_MODEL_LIMIT_WAIT_MS` / `CLAUDE_CODE_DISABLE_RESPONSE_COMPRESSION` / `CLAUDE_CODE_WEBFETCH_SILENCE_MS` / `CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR` / `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG` / `CLAUDE_CODE_DISABLE_POWERSHELL_PARSER_OVERLAP` / `CLAUDE_CODE_DISABLE_SHELL_HEAD_START` / `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`。**重要な既定変更**: サンドボックス化コマンドが保存済み credential を既定で読めなくなった〔v2.1.341〕、`sandbox.autoAllowBashIfSandboxed` が auto モードの検査を免除しなくなった〔v2.1.345〕、auto-compact 既定が 1M モデルで約 400K へ〔v2.1.334〕）
 
 前回: 2026-11-22（巡回更新。`enforceAnthropicSignIn`（v2.1.329+）と `CLAUDE_CODE_FULL_SIGN_IN_LINK`（v2.1.330+）を反映）
 
@@ -235,7 +237,7 @@ Claude Code は設定ファイルを監視し、変更を検知するとセッ�
 | `autoMemoryEnabled` | オートメモリ有効/無効（デフォルト: true） |
 | `autoMemoryDirectory` | オートメモリ保存先ディレクトリ |
 | `cleanupPeriodDays` | セッション保持日数（デフォルト: 30）。`0` は全トランスクリプト削除+永続化無効。検証エラーで拒否されなくなった（v2.1.89で `0` の動作変更）。v2.1.117 で `~/.claude/tasks/`、`~/.claude/shell-snapshots/`、`~/.claude/backups/` もスイープ対象に拡張 |
-| `idleCompaction` | `false` でアイドルコンパクション（200K+ トークンの会話を約1時間放置で自動 compact）を無効化（v2.1.299。`/config` の「Idle compaction」行でも切替可＝v2.1.302。閾値は `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`。`DISABLE_AUTO_COMPACT=1` はアイドルコンパクションも無効化する）。**2026-10-30 リファレンス改訂**: 対象セッションが「対話端末、VS Code 拡張チャットパネル、デスクトップアプリ Code タブ（セッションが自分のマシンまたは SSH 経由で実行される場合）」に拡大（従来の VS Code / デスクトップは「Anthropic 選定アカウントのみ」だった）。アイドル時間も「約54分」→「約1時間（その間マシンが起きていること）」に改訂。無効化はセッションが実行されるマシン / WSL ディストリビューション側の `~/.claude/settings.json` に書く |
+| `idleCompaction` | `false` でアイドルコンパクションと**セッション resume 時の自動要約**を無効化（**2026-12-18 巡回で追記**: `Resumed from a summary to save usage` が出たら resume したセッションがコンパクトされている。`false` は「アイドル中に compact しない」だけでなく「resume 時に自動で要約しない」も意味する）。従来の記述: アイドルコンパクション（200K+ トークンの会話を約1時間放置で自動 compact）を無効化（v2.1.299。`/config` の「Idle compaction」行でも切替可＝v2.1.302。閾値は `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`。`DISABLE_AUTO_COMPACT=1` はアイドルコンパクションも無効化する）。**2026-10-30 リファレンス改訂**: 対象セッションが「対話端末、VS Code 拡張チャットパネル、デスクトップアプリ Code タブ（セッションが自分のマシンまたは SSH 経由で実行される場合）」に拡大（従来の VS Code / デスクトップは「Anthropic 選定アカウントのみ」だった）。アイドル時間も「約54分」→「約1時間（その間マシンが起きていること）」に改訂。無効化はセッションが実行されるマシン / WSL ディストリビューション側の `~/.claude/settings.json` に書く |
 | `showThinkingSummaries` | thinking summariesの表示（v2.1.89でデフォルト `false` に変更。`true` で復元） |
 | `companyAnnouncements` | 起動時通知メッセージ |
 | `forceLoginMethod` | ログイン方式強制（`claudeai` / `console`）。v2.1.146〜v2.1.160 で Bedrock / Vertex / Foundry / Mantle のサードパーティプロバイダセッションが組織 pin と並んでブロックされるリグレッションあり。**v2.1.161 で修正済** |
@@ -263,7 +265,9 @@ Claude Code は設定ファイルを監視し、変更を検知するとセッ�
 | `emojiCompletionEnabled` | プロンプト入力の絵文字ショートコード補完（`:heart:` → ❤️）の有効/無効（v2.1.217） |
 | `workflowSizeGuideline` | Dynamic workflow のサイズガイドライン（advisory）。設定時は `/config` の該当行が非表示（v2.1.219）。`small` = 5未満 / `medium` = 10未満（v2.1.271 で15→10に縮小）/ `large` = 50未満。デフォルトは medium、ただし **Pro プランでは v2.1.271 以降 small** |
 | `disableDesktopLocalSessions` | （Managed のみ、Desktop アプリのみ、v2.1.246）デバイス上で動く Code セッションを無効化し、SSH 越しのリモートホスト / クラウド環境のみに限定する。`true`（JSON Boolean のみ有効）で Code タブの **Local** 環境がグレーアウトし選択不可（Windows の WSL エントリも同様。WSL セッション自体の可否は別途 admin-setup で制御）。既存のローカルセッションは一覧に残るが継続できない。文字列 `"true"` や `1` など Boolean 以外は無視され警告ログを出す。`sshConfigs` / `sshHostAllowlist` と併用するのが前提。**注意**: Claude Desktop 由来のポリシー（egress allowlist / ファイルシステムサンドボックス / MCP 制限）は、admin ソース（server-managed 設定・MDM/OS ポリシー・managed 設定ファイル）が存在すると無視されるため、本キーを admin ソース経由で新規配布すると Desktop 由来ポリシーが効かなくなる |
-| `disableMobileSimulatorTools`（managed の `requireCoworkFullVmSandbox` 設定時はペイン自体も無効化） | Claude の iOS Simulator ツールをブロック（Managed 設定、Claude Code Desktop / macOS）。Simulator ペイン自体は手動操作用に残る（詳細: https://code.claude.com/docs/en/desktop-ios-simulator ） |
+| `disableMobileSimulatorTools`（managed の `requireCoworkFullVmSandbox` 設定時はペイン自体も無効化） | Claude の iOS Simulator ツールをブロック（Managed 設定、Claude Code Desktop / macOS）。Simulator ペイン自体は手動操作用に残る（詳細: https://code.claude.com/docs/en/desktop-ios-simulator ）。`false` でも**組織の別設定でオフにされうる**（2026-12-18 巡回で追記） |
+| `allowMobileSimulatorToolsOutsideSandbox` | **2026-12-18 巡回で新規収載**。managed settings でサンドボックスを必須化（`sandbox.enabled: true` かつ `sandbox.allowUnsandboxedCommands: false`）していても、デスクトップアプリの iOS Simulator ペン用ツールを使えるようにする。**Boolean の `true` のみ有効で文字列 `"true"` は無視**。Managed スコープのみ、ターミナル CLI は無視。Claude Desktop v5.1231.0+。**このツールで起動するビルド / アプリはサンドボックス外で動く** |
+| `showNotificationPreviews` | **2026-12-18 巡回で新規収載**。ターミナルからのデスクトップ通知に会話内容（セッション名と Claude の返信 / 質問の冒頭）をプレビューさせるか。`false` なら `Claude is waiting for your input` のような汎用メッセージのみ。**スコープは Global config（`~/.claude.json`）で `settings.json` では無視される**。既定 `true`、v2.1.348+、段階ロールアウト（`/config` の **Show previews in local notifications** 行）。**画面共有・ペアプロ環境では `false` が安全** |
 | `remote.defaultEnvironmentId` | CLI から作成するクラウドセッション（`claude --cloud` 等）のデフォルトクラウド環境。`/remote-env` コマンドのピッカーでユーザー設定に保存される（詳細: https://code.claude.com/docs/en/cloud-environments ） |
 | `autoUpdatesChannel` | 更新チャンネル (`stable` / `latest`) |
 | `respectGitignore` | `@` ファイルピッカーで `.gitignore` を尊重（デフォルト: `true`） |
@@ -284,7 +288,7 @@ Claude Code は設定ファイルを監視し、変更を検知するとセッ�
 | `fastModePerSessionOptIn` | セッションごとのFastモードオプトイン要求 |
 | `teammateMode` | Agent Teams表示モード（`auto` / `in-process` / `tmux` / `iterm2`〈v2.1.186〉） |
 | `feedbackSurveyRate` | セッション品質アンケート確率（0-1） |
-| `feedbackDrafts` | Claude 起草フィードバック（`SendFeedback` ツール）の制御。`"notify"`（既定・カード表示）/ `"quiet"`（カードなし、フッターに件数）/ `"off"`（ツール自体を提供しない）。**User または Managed のみ**（project / local は無視）。managed が優先。`/config` の **Claude-drafted feedback**。セッション単位の無効化は `CLAUDE_CODE_SEND_FEEDBACK=0`（v2.1.247） |
+| `feedbackDrafts` | **2026-12-07 に削除**（Claude 起草フィードバック本体ごと廃止。2026-12-18 巡回で反映。設定ファイルに残っていても無効なので削除すること）。〔以下は廃止前の仕様〕Claude 起草フィードバック（`SendFeedback` ツール）の制御。`"notify"`（既定・カード表示）/ `"quiet"`（カードなし、フッターに件数）/ `"off"`（ツール自体を提供しない）。**User または Managed のみ**（project / local は無視）。managed が優先。`/config` の **Claude-drafted feedback**。セッション単位の無効化は `CLAUDE_CODE_SEND_FEEDBACK=0`（v2.1.247） |
 | `showClearContextOnPlanAccept` | プラン承認画面で「コンテキストクリア」オプション表示 |
 | `teammateDefaultModel` | **v2.1.234 で削除**。残存値は無視される。チームメイトのモデルはプロンプトで明示するか `CLAUDE_CODE_SUBAGENT_MODEL` で指定する |
 | `autoCompactEnabled` | 自動コンパクション（デフォルト: `true`）。`/config` の **Auto-compact**。環境変数で無効化する場合は `env` に `DISABLE_AUTO_COMPACT`（本キーより優先され、アイドルコンパクションも無効化。`/compact` は維持。全コンパクションを止めるには `DISABLE_COMPACT=1` — 手動 `/compact` も無効化。v2.1.311 以降どちらも「オフにする方向のみ」で再有効化には使えない） |
@@ -376,7 +380,7 @@ Claude Code は設定ファイルを監視し、変更を検知するとセッ�
 | `verbose` | トランスクリプトでツール呼び出しの入出力を常に全文表示する（既定 `false` = 要約表示 + `Ctrl+O` で展開）。フック・MCP サーバー・長いシェルコマンドのデバッグ向け。`/config` の **Verbose output**。`--verbose` がセッション単位で優先。`viewMode` を設定するとこのキーは上書きされる |
 | `voice` | 音声ディクテーションの有効化と入力キーの挙動。`enabled`（Boolean）/ `autoSubmit`（Boolean、hold モードのみ）/ `mode`（`"hold"` = 押している間だけ録音、`"tap"` = 1 回目で録音開始・2 回目で送信）。`/voice` が自動で書き込む。`enabled: true` で `mode` 未指定なら `"hold"` |
 | `fastMode` | 利用可能なセッションで Fast モードを有効化（トークン単価は上がるが応答が速い。反復開発・ライブデバッグ向け）。`/fast` が `~/.claude/settings.json` に `fastMode: true` を書き込み、再度実行すると削除する。**Fable 5.2 / Opus 5.5 / Opus 5 / Opus 4.8 でのみ動作**（v2.1.280 で Opus 5.5、2026-11-11 巡回時点のリファレンスで Fable 5.2 追加を確認。**Opus 4.8 の fast mode は 2026-10-30 付で非推奨化、2026-11-30 に削除予定** — 削除後はエラーになり標準 Opus 4.8 へフォールバックしない。v2.1.316 changelog。**Vertex でも fast mode が利用可能に**〔global / us / eu リージョン。Vertex が拒否した場合は標準速度へフォールバック。v2.1.322〕）し、他モデルから ON にすると Opus に切り替わり、非対応モデルに切り替えると OFF になる。**Fable 5.2 では保存済み `fastMode: true` によるセッション開始時の自動 ON は「Fable 5.2 使用中に `/fast` を実行した」場合のみ**（`true` 設定時も Fable 5.2 では追加で `/fast` 実行が必要）。`CLAUDE_CODE_DISABLE_FAST_MODE` が優先。managed 設定が `disableFastMode` を設定している場合、非対話・VSCode・クラウドセッションでの `/fast on` は拒否される（v2.1.280） |
-| `theme` | インターフェースの配色テーマ。`/config` の **Theme**。既定 `"dark"`。旧版が `~/.claude.json` に残した値は、どの settings ファイルも指定していない場合に適用される |
+| `theme` | インターフェースの配色テーマ。`/config` の **Theme**。既定は**初回セットアップ完了までは `"auto"`**、セットアップで選んだテーマが保存され、**以後は値未設定なら `"dark"`**（2026-12-18 巡回で訂正。従来は単に既定 `"dark"` と記載していた）。旧版が `~/.claude.json` に残した値は、どの settings ファイルも指定していない場合に適用される |
 | `tui` | 端末 UI レンダラの選択。`"fullscreen"` = 代替画面バッファのちらつきのないレンダラ（仮想スクロールバック付き）、`"default"` = 従来のメイン画面レンダラ。`/tui fullscreen` / `/tui default` が書き込む。未設定時は Claude Code が自動選択。`CLAUDE_CODE_NO_FLICKER` / `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN` がセッション単位で優先 |
 | `viewMode` | 起動時のトランスクリプト表示（`"default"` / `"verbose"` / `"focus"`）。設定すると `/focus` の記憶と `verbose` 設定の両方を上書きする。`--verbose` がセッション単位で優先 |
 | `autoScrollEnabled` | フルスクリーンレンダリングで新規出力を追って最下部へ自動スクロール（既定 `true`）。`false` にするとスクロール位置を保持したまま作業が進む（権限プロンプトは引き続き視野に入る） |
@@ -397,7 +401,7 @@ Claude Code は設定ファイルを監視し、変更を検知するとセッ�
 | `timeZone` | （v2.1.257）UI 上の時刻を表示するタイムゾーン。IANA タイムゾーン名（`"UTC"` / `"Europe/Dublin"` 等）。`timeFormat` が `"24-hour-utc"` の場合は無視される。認識できない名前ならシステムのタイムゾーンにフォールバック。既定は未設定（システムのタイムゾーン）。スコープは Any file |
 | `switchModelsOnFlag` | 安全性分類器がリクエストをフラグした際の挙動。`true`（既定）= フォールバックモデルへ自動切替して継続、`false` = 対話セッションでは一時停止して切替か編集かを選ばせる（`-p` などダイアログを出せない場合はエラー終了）。`/config` の **Switch models when a message is flagged**。**サブエージェント内の挙動（v2.1.318、2026-11-07 巡回で反映）**: Agent ツールで起動したサブエージェント（組み込み・カスタムとも）では確認を出さず、`true`（または未選択）ならフォールバックモデルで再実行（セッションのモデルは不変）、`false` ならサブエージェントが `Agent terminated early due to an API error` で失敗する（拒否メッセージは親の transcript に出る）。フォールバックモデルがない場合はどちらの設定でも同様に失敗。v2.1.318 より前は設定にかかわらずフォールバックで再実行していた。フォールバック後のリクエストの effort はフラグされたリクエストの effort を維持する（2026-11-12 巡回で反映） |
 | `enableWorkflows` | 動的ワークフローをユーザー単位で ON/OFF（プランの既定と違う挙動にしたい場合）。`/config` の **Dynamic workflows** がユーザー設定に書き込み、既定へ戻すとキーを削除する。未設定時は Pro プランのみ無効・その他は有効。組織全体で止める場合は `disableWorkflows`（Managed）を使う。`CLAUDE_CODE_DISABLE_WORKFLOWS` が優先 |
-| `enabledPlugins` | プラグインの個別有効/無効。キーは `plugin-name@marketplace-name`、値は Boolean。どのスコープにもエントリが無いプラグインは `defaultEnabled` に従う。`/plugin` や `claude plugin enable` が自動で書き込む |
+| `enabledPlugins` | プラグインの個別有効/無効。キーは `plugin-name@marketplace-name`、値は Boolean。どのスコープにもエントリが無いプラグインは `defaultEnabled` に従う。**（v2.1.349 で挙動変更。2026-12-18 巡回で反映。ハーネス影響大）** ①**対話セッションは、プロジェクトの `extraKnownMarketplaces` が設定されている場合、そのプロジェクトの `enabledPlugins` にある未インストールのプラグインをロードしなくなった**（`claude plugin install` するか `/reload-plugins` を実行する）。②**起動時に、プラグインのマーケットプレイスをプロジェクトだけが宣言している場合、またはプロジェクトがカスタム環境変数を設定している場合、自分の `enabledPlugins` にあるプラグインをダウンロードしなくなった**（`claude plugin install` が必要）。**「リポジトリに `enabledPlugins` を書いておけば clone 直後に自動で入る」前提のハーネス配布は成立しなくなったので、セットアップ手順に `claude plugin install` を明記すること**。`/plugin` や `claude plugin enable` が自動で書き込む |
 | `prependPlugins` | **新設（2026-10 リファレンス収載）**。[Mods](https://code.claude.com/docs/en/plugins/mods/admin)（JS 関数フックを登録するプラグイン）のうち、**ユーザーがインストールした全 mod より前に**実行する managed プラグインを `plugin-name@marketplace-name` 配列で列挙する（列挙順に実行）。managed 設定で設定する場合、組み込みガードを維持するには `sec-default@builtin` をリストに含める。managed 設定では「組織のプラグイン」と見なされない id はスキップされる。**v2.1.325 以降、managed settings が宣言・有効化し本キー（または `appendPlugins`）に列挙したリモートマーケットプレースのプラグインは「組織のプラグイン」と見なされるようになり、`pluginDigests` は非推奨化・無視される**。スコープ: User or managed（managed 設定が無いマシンで Team/Enterprise サインインでないユーザーに限り user 設定からも読む。project / local / `--settings` は無視） |
 | `appendPlugins` | **新設（2026-10 リファレンス収載）**。ユーザーがインストールした全 mod より**後に**実行する managed プラグインの配列（列挙順に実行）。`prependPlugins` と両方に載った id は prepend 側が優先。スコープ・制約は `prependPlugins` と同じ |
 | `pluginConfigs` | プラグインの `userConfig` ダイアログで入力した**非機微**な設定値をプラグイン ID をキーに保存。`options`（オプション名 → string / number / boolean / string 配列）と任意の `mcpServers`（サーバー別ユーザー設定）を持つ。機微なオプションは macOS Keychain（非対応環境は `~/.claude/.credentials.json`）に保存される。スコープは user / managed |
@@ -450,6 +454,14 @@ Claude Code は設定ファイルを監視し、変更を検知するとセッ�
 | `disableBrowserExternalNavigation` | （Managed のみ、Desktop アプリのみ）Desktop の Browser ペインの外部ブラウジングを人・Claude 双方に対して無効化（JSON の `true` のみ有効）。localhost の開発サーバープレビューは動作し続ける。CLI はこのキーを無視 |
 
 > 補足: `allowedMcpServers` / `deniedMcpServers` 述語の `${VAR}` 参照は v2.1.166 で正しくマッチするようになった。Managed settings は invalid なエントリが含まれても、v2.1.166 から残りの valid policy は enforce される（従来は silently 全無効化）。
+
+> **v2.1.349 のサンドボックス挙動変更（2026-12-18 巡回で反映。ハーネス影響大）**
+>
+> - **ネットワークプロンプトの流れが変わった**: 許可していないサイトへのコマンドは**即座に失敗**し、ターン終了後にカードで許可を尋ねる方式になった（`Ctrl+X O` = このセッションのみ許可、`Ctrl+X Y` = 常に許可。許可後 Claude が再試行する）。**「プロンプトで止まって待つ」前提のハーネス手順（ネットワークアクセスを含む初回セットアップ等）は、1 回目が失敗する前提で書くこと**
+> - **（macOS / Linux）サンドボックス化セッションはシェル起動ファイルを空のフォルダで実行する**: **プロジェクト限定のエイリアス・関数が読み込まれない**。Claude Desktop では変数も読み込まれない（settings の `env` を使うこと）。**`.zshrc` のプロジェクト用エイリアスに依存するハーネス手順は壊れる**
+> - **起動ファイルを毎コマンド読むシェル（`.zshenv` 等）では、変数を設定する Bash コマンドがサンドボックス外で走る前に確認を求める**（`claude -p` では拒否）
+> - **末尾が空白のサンドボックスパスの扱いが変わった**（macOS / Linux / WSL）: `allowRead` / `allowWrite` はその正確な名前のみを開くようになったため、**設定値から末尾の余計な空白を取り除くこと**
+> - あわせて `sandbox.autoAllowBashIfSandboxed` 有効時に `Monitor` ツールのコマンドが常に権限プロンプトになる不具合が修正され、Bash の権限ルールに従うようになった
 
 > **Managed 設定の不正値は fail-closed（v2.1.282、sandbox は v2.1.283）**: 読めない managed 値は「より制限的な側」に倒される（fail-closed）。主な例 — `permissions` の `deny` / `ask` が読めないと `allow` と `additionalDirectories` を withhold（= 適用を保留して無効化）、`allowedMcpServers` / `allowedProviders` / `allowedHttpHookUrls` / `allowedChannelPlugins` / `availableModels` 等の許可リストが不正だと**空許可リスト強制**（`allowedProviders` の空リストは起動不可）、`availableModelsMatch` 不正は `exact` 扱い、`crossSessionInbound` 不正は `refuse`、`strictPluginOnlyCustomization` 不正は `true`、`deniedMcpServers` / `deniedModels` / `blockedMarketplaces` / `enabledPlugins` は不正エントリのみ除去、不正 `permissions.defaultMode` は `default`、不正 `disableAllHooks` は警告付きドロップ、`gatewayInternalNetworks` は最上位ソース不正時に新規ゲートウェイサインイン全拒否。`sandbox` はフィールド単位検証。**その他の詳細（2026-11-12 巡回で増補）**: `autoMode` の `soft_deny` / `hard_deny` が読めないと `allow` と `environment` を withhold / `permissions`・`autoMode`・`worktree`・`attribution` はフィールド単位で修復 / `null` はキー削除扱い / 引用符付き `"true"` / `"false"` は Boolean として読む / withhold・修復は `/status` が通知 / `sandbox.credentials` の回復可能な不正エントリは `mode: "deny"` へ降格、回復不能なエントリは除去 / `sandbox.failIfUnavailable` の不正値はドロップ / `network.deniedDomains` 不正時は `allowedDomains` も withhold、`filesystem.denyRead` / `denyWrite` 不正時は `allowRead` / `allowWrite` の両方を withhold / `allowedHttpHookUrls`・`httpHookAllowedEnvVars` は managed のリストが空になっても他ファイルのエントリのマージが継続する。
 
@@ -844,7 +856,7 @@ Claude が自動的にセッション間の学習を蓄積する仕組み。v2.1
 | `CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION` | サブエージェントスポーンのセッション上限（デフォルト 200）。`/clear` でリセット（v2.1.212） |
 | `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS` | MCP ツール呼び出しの自動バックグラウンド化閾値（デフォルト 2 分）の変更・無効化（v2.1.212） |
 | `CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH` | OpenTelemetry コンテンツ属性の切り詰め上限（デフォルト 60KB）を設定（v2.1.214） |
-| `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` | 同時実行サブエージェント数の上限（デフォルト 20）。1メッセージからの無制限 fan-out 対策（v2.1.217） |
+| `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` | 同時実行サブエージェント数の上限。**v2.1.349 で既定が 20 → 64 に引き上げられた（メモリ 4 GB 以下の環境では 32）**（2026-12-18 巡回で反映。公式 env-vars 表は「at least 20」という表現に留まる）。1メッセージからの無制限 fan-out 対策（v2.1.217） |
 | `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` | サブエージェントのネスト起動深度。v2.1.217 で既定無効化 → v2.1.219 で既定深度3に変更。`=1` でネスト無効化 |
 | `FORCE_HYPERLINK` | `1` で、端末が OSC 8 ハイパーリンク対応なのに自動検出されない場合にクリック可能リンクを有効化（未設定時は端末サポート検出時のみ大半をリンク化。フッター PR / MR バッジと長いサインイン URL は検出に関わらず常にリンク）。`0` / `false` / `no` / `off` で全てプレーンテキスト表示。**v2.1.314 で挙動変更**: それ以前は `false` / `no` / `off` が逆にハイパーリンクを有効化していた（2026-11-05 巡回で env-vars ページの記述刷新を反映。初出 v2.1.217） |
 | `CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS` | ワークフロー fan-out で同一 prompt prefix の兄弟エージェントを時間差起動し、後続がキャッシュ済み prefix を再利用してコストを削減。`0` で無効化（v2.1.229） |
@@ -857,7 +869,7 @@ Claude が自動的にセッション間の学習を蓄積する仕組み。v2.1
 | `CLAUDE_CODE_PROJECT_DIR_NAME` | セッションごとに独自の config ディレクトリを与えるホスト向けに、プロジェクト単位のトランスクリプトディレクトリ名を短い名前で指定（v2.1.234。changelog 記載、公式 env-vars リファレンス未収載） |
 | `CLAUDE_CODE_WEBFETCH_CACHE_TTL_MS` | WebFetch のセッション内 URL キャッシュ TTL を設定（デフォルトは従来通り 15 分）（v2.1.233） |
 | `CLAUDE_CODE_DISABLE_BEDROCK_CONTENT_TYPE_DEFAULT` | `1` で、`Content-Type` ヘッダが欠落 / 空の Amazon Bedrock ストリーミング応答をバイナリ `application/vnd.amazon.eventstream` 形式として扱う既定挙動を止める。Bedrock は常に当該ヘッダを送るため、欠落＝プロキシによる除去とみなして既定ではバイナリ解釈するが、プロキシがヘッダを除去した上で本文を SSE として再送出する場合のみ本変数を設定する（v2.1.246 系） |
-| `CLAUDE_CODE_SEND_FEEDBACK` | `0` でそのセッションの Claude 起草フィードバック（`SendFeedback` ツール）を無効化。`1` は「アカウントが既に利用可能な場合に有効化」であって提供権限を付与するものではない。`DISABLE_FEEDBACK_COMMAND` や `feedbackDrafts: "off"` 等、他の無効化スイッチは引き続き効く（v2.1.247） |
+| `CLAUDE_CODE_SEND_FEEDBACK` | **2026-12-07 に削除**（制御対象の Claude 起草フィードバックごと廃止。2026-12-18 巡回で反映）。〔以下は廃止前の仕様〕`0` でそのセッションの Claude 起草フィードバック（`SendFeedback` ツール）を無効化。`1` は「アカウントが既に利用可能な場合に有効化」であって提供権限を付与するものではない。`DISABLE_FEEDBACK_COMMAND` や `feedbackDrafts: "off"` 等、他の無効化スイッチは引き続き効く（v2.1.247） |
 | `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` | 非対話モード（`-p`）で最終ターン後、出力に含まれるバックグラウンドサブエージェント / ワークフローの完了を待つ際の**連続アイドル待機時間の上限**（ms、デフォルト `600000`＝10分）。合計待機時間の上限ではなく「何も進捗が無いまま待ち続けられる時間」の上限である点に注意（2026-08-31 の公式ドキュメント改訂で明確化） |
 | `CLAUDE_CODE_DISABLE_BEDROCK_CONTENT_TYPE_GUARD` | `1` で、Amazon Bedrock ストリーミング応答が `application/vnd.amazon.eventstream` content-type を持つかの検査をスキップする。未設定時、異なる content-type の応答はエラーになる |
 | `CLAUDE_CODE_ENABLE_TODO_TOOLS` | `1` で Todo / タスク追跡ツール（`TaskCreate` / `TaskGet` / `TaskUpdate` / `TaskList` / `TodoWrite`）を全モデルで提供する。**v2.1.268 で提供条件が反転し、既定提供は Claude 3.x / Opus 4.0–4.7 / Sonnet 4.0–4.6 / Haiku 4.5 のみ**になった（LLM ゲートウェイ経由のカスタムモデル名など未知のモデル ID も非提供側）。これらのツールに依存するハーネスは明示設定が必要 |
@@ -912,6 +924,20 @@ Claude が自動的にセッション間の学習を蓄積する仕組み。v2.1
 > Claude 起草フィードバック（`SendFeedback`）も機能フラグ取得下の機能。`DISABLE_FEEDBACK_COMMAND=1` / `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`（非空値）でも一括で無効化される。
 
 > インストール / アップグレード直後の初回セッション: フラグ取得が有効でも、フラグ制御下の機能が初回セッションでは欠けることがあり、通常は auto mode で始まるプランでも Manual モードで開始することがある（次回セッションからは正常）。新規インストール直後の非対話セッション（`claude -p` / Agent SDK / VS Code 拡張）は、開始権限モードの決定前にフラグを取得できる場合がある。
+
+> **2026-12-18 巡回で新規収載した環境変数**
+>
+> | 変数名 | 用途 |
+> |:--|:--|
+> | `CLAUDE_CODE_WEB_SEARCH_MODEL` | ローカルセッションで WebSearch の検索実行と結果要約を担うモデル。エイリアス（`sonnet` 等）/ 完全なモデル ID / `inherit`（検索を要求したモデルと同じ）。`availableModels` でブロックされるモデルは無視される。**v2.1.349+**。検索を安価なモデルに逃がしてコストを抑えるハーネス設定が可能になった |
+> | `CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS` | メイン会話のフォアグラウンド Bash / PowerShell コマンドをバックグラウンドへ移すまでの ms（コマンド自身のタイムアウトより短い場合に適用）。既定は未設定、最小 `2000` |
+> | `CLAUDE_CODE_MCP_TOOL_DISCOVERY` | `1` で、tool search / Code Mode が有効であることを `tools/list` リクエストの `_meta`（`com.anthropic/tool-search` / `com.anthropic/code-mode`）で MCP サーバーに伝える。`0` で省略（既定でも送られうる）。project / local 設定では無視される。v2.1.333+ |
+> | `CLAUDE_CODE_DISABLE_NESTED_SESSION_ID` | セルフホストランナー環境で `1` にすると、セッション内から起動した `claude -p` が自前の ID / トランスクリプトではなく**親セッションの ID とトランスクリプト**を使う。v2.1.317+ |
+> | `CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS` | `1` で Claude の応答とコマンド出力中の不可視文字を `<U+200B>` のようなコードとして表示。v2.1.326+ |
+> | `CLAUDE_CODE_DIM_BEHIND_DIALOGS` | フルスクリーン描画で `/model` 等のダイアログ背後の会話を暗くするかどうか（`0` で暗くしない、`1` で `CLAUDE_CODE_ACCESSIBILITY=1` でない限り暗くする）。v2.1.346+ |
+> | `CLAUDE_CODE_GOOGLE_CREDENTIAL_HOSTS` | Google Cloud 資格情報ファイルで受理するホスト（Google 以外）をカンマ区切りで追加。自社のトークンサービスの場合のみ追加する。v2.1.341+ |
+> | `CLAUDE_CODE_DISABLE_LOOPED_CROSS_CERT_DROP` | `1` で、相互に署名し合うクロス証明書をシステムストアから落とす挙動を停止（その証明書を必要とするプライベート CA 向け）。v2.1.316+ |
+> | `ANTHROPIC_CONFIG_DIR` | Anthropic プロファイル / フェデレーション資格情報を置く Anthropic 設定ディレクトリのパスを上書き。**`CLAUDE_CONFIG_DIR` とは別物**なので混同しないこと |
 
 完全な環境変数リファレンス: https://code.claude.com/docs/en/env-vars
 

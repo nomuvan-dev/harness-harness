@@ -1,5 +1,73 @@
 # harness-harness 更新履歴
 
+## 2026-12-18 — 公式ドキュメント巡回
+
+### 巡回の前提
+
+前回巡回（2026-12-17）からの差分巡回。巡回対象 74 URL を全件並列再取得（失敗0・空0）。**変化 49 / 一致 25**。`kb/skills/_index.md` の `last_patrol` が 2026-12-13（5日前）のため、**Phase 3.5（スキルエコシステム巡回）はスキップ**した。
+
+`.patrol-cache/md/` との `diff` で、code.claude.com 配下の実変更 33 ページを行単位で特定できた（最大 120 行、22 ページは 10 行以下）。**前回に続き本文キャッシュが機能し、精読量を実変更分に絞れた**。
+
+**今回の最大の収穫は巡回対象 URL の拡張**である。`llms.txt` に載る 230 ページのうち**巡回対象は 74 件しかなく、`permissions.md` / `permission-modes.md` / `ship-command.md` / `approvals*.md` / `pr-steward.md` / `worktrees.md` / `sessions.md` / `headless.md` / `statusline.md` / `sandbox-*.md` / `plugins/*.md` といったハーネス設計の中核ページが未追跡だった**。今回 28 URL を追加取得し、積み残し TODO #1 を決着させた。
+
+### Claude Code: v2.1.349（2026-12-16）を反映
+
+改善5件・バグ修正58件の大型リリース（v2.1.350 / v2.1.351 は同日のバグ修正のみ）。ハーネス観点で影響が大きいもの:
+
+1. **（最重要）サンドボックス化セッションがシェル起動ファイルを空のフォルダで実行する（macOS / Linux）** — **プロジェクト限定のエイリアス・関数が読み込まれない**。Claude Desktop では変数も読み込まれない（settings の `env` を使う）。あわせて**ネットワーク未許可サイトへのコマンドは即座に失敗し、ターン終了後にカードで許可を尋ねる**方式に変わった（`Ctrl+X O` / `Ctrl+X Y`）。`.zshenv` 等を毎コマンド読むシェルでは、変数を設定する Bash コマンドがサンドボックス外で走る前に確認を求める（`claude -p` では拒否）。`allowRead` / `allowWrite` の**末尾が空白のパス**はその正確な名前のみを開くようになった
+2. **`ConfigChange` の `skills` matcher が対象拡大** — `.claude/skills/` だけでなく **user / project の `.claude/commands/` と `.claude/agents/` の Markdown 変更でも発火する**。**「スキルだけを対象にしたい」フックは matcher では絞れなくなった**ので入力のパスで判定する
+3. **`sleep` を含むコマンドがブロックされず実行されるようになった（全プロバイダ）** — タイムアウト時またはユーザーのメッセージ送信時にバックグラウンドへ移るが、**`PostToolUse` フックは出力をほとんど / 全く受け取らない**。`sleep` 待機の結果をフックで検査するハーネスは成立しないので、待機は `Monitor` ツールへ寄せる
+4. **`permissionDecision: "defer"` の複数同時 defer が挙動変更** — pending は最大1件（フックが最初に defer したもの）で、**残りは拒否されて Claude に再呼び出しが促される**（フックは再試行時に再度走る）。ストリーミングなし再試行では全件拒否。**対話ターミナルのメイン会話で `defer` を返すと通常の権限フローに流れる**と文言が改訂された
+5. **（ハーネス配布に影響）プラグインの自動取得が止まった** — プロジェクトの `extraKnownMarketplaces` がある場合は未インストールの `enabledPlugins` をロードせず、マーケットプレイスをプロジェクトだけが宣言している / プロジェクトがカスタム環境変数を設定している場合は自分の `enabledPlugins` もダウンロードしない。**`claude plugin install` / `/reload-plugins` をセットアップ手順に明記する必要がある**
+6. **同時実行サブエージェントの既定上限が 20 → 64**（メモリ 4 GB 以下の環境では 32）
+7. **MCP サーバーのイベント購読**が Pro / Max / Ultra のオプトイン beta として告知（`CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1`）。**specs 未収載だったので `mcp.md §8.2.1` として新規収載**
+8. **`git status` / `diff` / `log` が先に確認を求めるようになった**（例外は auto モード）。リポジトリ内の一部フォルダだけを信頼している場合は**最上位フォルダを信頼する**か、ホームなら `--add-dir ~`
+9. **（破壊的）セルフホストランナーで `--trust-workspace false` のとき、ビルトイン名（`Explore` 等）を持つ project サブエージェントが無視される**。リネームが必要
+10. **フックが継承しない環境変数に `CLAUDE_CODE_OAUTH_TOKEN` が明記された** — **フックや Bash コマンドの中から `claude -p` を起動する設計は `Not logged in` で失敗しうる**ので、そのフック内で `ANTHROPIC_API_KEY` 等を明示設定する
+11. `/design consent` / `/design revoke` / `/design-login` を削除。`CLAUDE_CODE_WEB_SEARCH_MODEL` 新設（WebSearch の検索実行・要約モデルを指定、`inherit` 可）。Claude Platform ビルトインプラグイン追加
+
+### specs の既存記述の訂正・意味変更（5点）
+
+1. **Claude 起草フィードバックは 2026-12-07 に削除されていた** — `SendFeedback` ツール・ドラフトカード・`/feedback` キュー・設定キー `feedbackDrafts`・環境変数 `CLAUDE_CODE_SEND_FEEDBACK` がすべて廃止。specs は丸ごと1節（tools.md §6）を機能解説として持っていた。**managed settings や `env` に `feedbackDrafts` を書いているハーネスは無効キーを抱えている**
+2. **`CLAUDE_PLUGIN_ROOT` / `CLAUDE_PLUGIN_DATA` を読めるのはプラグインのフックスクリプトだけ** — 従来 specs は「exec / shell 両形式とも3変数すべてをエクスポートする」と書いていた
+3. **`theme` の既定は `"dark"` 固定ではない** — 初回セットアップ完了までは `"auto"`、セットアップで選んだテーマが保存され、以後は未設定なら `"dark"`
+4. **`idleCompaction: false` は resume 時の自動要約も止める** — `Resumed from a summary to save usage` が出たら resume したセッションがコンパクトされている
+5. **`Artifact` ツールは HTML のみ** — 公式記述から Markdown が外れた
+
+### 積み残し TODO #1 の決着: `/ship` / `/steward` と Claude Ship エージェント群を収載
+
+3回連続で積まれていた `approvals-*` / `pr-steward-*` / `ship-command*` を精査し、**`specs/claude/skills-and-commands.md` に §2.7 として収載**した。運用手順の網羅ではなく「ウォッチ中に何が自動で起き、何がハーネスの前提を壊すか」に絞っている。要点:
+
+- **`/ship` / `/steward` はユーザーのセッション内・ユーザー名義・ユーザーの使用量**で動き、**Claude Ship の3エージェント（Code Review / PR Steward / Claude Approvals）は Claude GitHub App として組織課金で動く**。ハーネスからは後者を起動できないので、**同じ PR に両方が働きうる前提で設計する**
+- **ウォッチが終わる条件が広い**: 別ブランチへの checkout、`git push -u` / `git branch -u` による git 設定変更、`/clear` / `/resume` / `/branch`、別のウォッチや `/loop` の開始、ターミナルでの `Esc` 1回（確認なし）。**ハーネスの定型作業がウォッチを黙って終わらせうる**
+- **リポジトリにウォッチ指示を置ける**: `.claude/skills/steward/SKILL.md`（PR Steward も同じファイルを読む）。ただし**ウォッチ中に自分で編集するとウォッチが終了する**
+- **「先に確認して」はハーネスで強制できない**と公式が明記。承認ゲートが要るならウォッチを使わず `/code-review` + 手動プッシュにする
+- **Claude Approvals の落とし穴**: **ポリシーファイルを置くと、その配下のファイルだけを変更する PR では自動 Code Review が止まる**（observe モードでも）。維持するにはルールの `advisory` に `claude/code_review` を列挙する。`seats: 0` は人のレビュー無しのマージを許す
+
+### Codex CLI: 変更なし
+
+安定版 CLI は **0.178.0（2026-12-15）のまま**。公式 changelog ページの先頭エントリも 0.178.0 で変わらず、GitHub プレリリースは 0.179.0-alpha.5.1 / 0.180.0-alpha.2（2026-12-16〜17）まで進行したが安定版の新リリースなし。**Codex 系の `.md` ドキュメント（`hooks.md` / `build-plugins.md` / `app-server.md` / `build-skills.md`）は今回いずれもハッシュ一致＝実変更なし**だった（HTML 版は例によってビルド ID でハッシュが動いた）。
+
+### 次回以降の TODO
+
+1. **巡回対象 URL をさらに広げる**: 今回追加した 28 件を `url-metadata.json` に登録済み。残る未追跡で harness 設計に効きうるページは `channels-reference.md` / `agent-sdk/*`（34 ページ）/ `self-hosted-environments-*` / `monitoring-usage.md` / `errors.md` / `claude-code-on-the-web.md`。**`llms.txt` 230 ページ中の未追跡を毎回機械的に突合する手順をスキルに入れる**
+2. **今回追加取得した 28 ページのうち、精読したのは `permissions.md` / `permission-modes.md` / `ship-command.md` / `approvals.md` / `pr-steward.md` の5件のみ**。残り（`worktrees.md` / `sessions.md` / `headless.md` / `statusline.md` / `sandbox-setup.md` / `sandbox-reference.md` / `plugins/*` / `claude-directory.md` / `context-window.md` / `hooks-guide.md` / `plugin-evals.md` / `code-review.md` / `scheduled-tasks.md` / `channels.md` / `agent-view.md`）は**次回 `diff` 基準として `md/` に保存済み**なので、次回は specs とのカバレッジ突合を行う
+3. **`SKILL.json` と `agents/openai.yaml` の優先関係を確認する**（Codex。前回からの持ち越し）
+4. **`cc-plugin-plan` mod とサイドバー計画の実挙動確認**（前回からの持ち越し。`ExitPlanMode` フックによる計画承認ゲートを持つハーネスでの影響をドッグフーディングで確かめる）
+
+### 更新ファイル
+
+- `specs/claude/changelog.md` — v2.1.349 / v2.1.350 / v2.1.351 セクション新設、2026-12-18 巡回記録
+- `specs/claude/hooks.md` — `ConfigChange` の `skills` matcher 拡大、`defer` の複数同時 defer と対話セッションでの扱い、フックが継承しない環境変数（`CLAUDE_CODE_OAUTH_TOKEN`・入れ子 `claude -p`）、`CLAUDE_PLUGIN_ROOT` / `CLAUDE_PLUGIN_DATA` の訂正、`StopFailure` の Azure 注記、`PermissionRequest` の mcp_tool 決定
+- `specs/claude/configuration.md` — v2.1.349 サンドボックス変更ブロック新設、`enabledPlugins` の自動取得停止、`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` 既定変更、新環境変数9件、新設定キー2件、`feedbackDrafts` / `CLAUDE_CODE_SEND_FEEDBACK` 廃止、`theme` / `idleCompaction` の訂正
+- `specs/claude/skills-and-commands.md` — **§2.7 `/ship` / `/steward` と Claude Ship エージェント群を新規収載**、`/design*` 削除、`/notifications` / `/project` / `/plan open` 収載、サブエージェント同時実行既定とセルフホストランナーのビルトイン名無視
+- `specs/claude/tools.md` — `CodeHost` 収載、`SendFeedback` 節を廃止注記に差し替え、`Artifact` を HTML のみに訂正、`sleep` コマンドのバックグラウンド化と `PostToolUse` 出力欠落
+- `specs/claude/mcp.md` — **§8.2.1 MCP イベントの購読を新規収載**、サーバーごとの `discoveryCache` キー
+- `specs/codex/changelog.md` — 2026-12-18 巡回記録（変更なし）
+- `kb/update-history.md` — 本エントリ
+
+---
+
 ## 2026-12-17 — 巡回の自己評価と patrol-docs スキルへの反映
 
 `logs/evaluations/2026-12-17-patrol-docs-feedback.md` に自己評価を記録し、`.claude/skills/patrol-docs/SKILL.md` に反映した。

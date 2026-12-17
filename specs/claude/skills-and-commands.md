@@ -1,6 +1,8 @@
 # Claude Code Skills & コマンド仕様書
 
-最終更新: 2026-12-13（巡回更新。v2.1.331〜v2.1.346 を反映: **MCP サーバー由来スキル（beta、v2.1.332）**、**スキルのバックグラウンド実行（v2.1.337、frontmatter `background: false` で固定）**、**`PreSkillShellCommand` フック（v2.1.332、hooks.md に詳細）**、**frontmatter 64KB 上限（v2.1.340）**、**`computer-use` の予約スキル名化（v2.1.332）**、**`/release-notes` → `/changelog` 改名（v2.1.345）**、クラウドセッションが `.claude/skills` 配下の mods をロード（v2.1.335））
+最終更新: 2026-12-18（巡回更新。**§2.7 として `/ship` / `/steward` と Claude Ship エージェント群（Code Review / PR Steward / Claude Approvals）を新規収載**（3回積み残しの TODO を決着）。あわせて **v2.1.349 の変更**: ①`/design consent` / `/design revoke` / `/design-login` の削除、②新コマンド `/notifications` / `/project` と `/plan open`、③`/ship` / `/steward` の GitLab / Bitbucket / Azure DevOps 対応（v2.1.348+）、④同時実行サブエージェント既定 20 → 64、⑤**セルフホストランナーで `--trust-workspace false` のときビルトイン名の project サブエージェントが無視される（破壊的）**。以下は 2026-12-13 巡回時の記録。）
+
+前回: 2026-12-13（巡回更新。v2.1.331〜v2.1.346 を反映: **MCP サーバー由来スキル（beta、v2.1.332）**、**スキルのバックグラウンド実行（v2.1.337、frontmatter `background: false` で固定）**、**`PreSkillShellCommand` フック（v2.1.332、hooks.md に詳細）**、**frontmatter 64KB 上限（v2.1.340）**、**`computer-use` の予約スキル名化（v2.1.332）**、**`/release-notes` → `/changelog` 改名（v2.1.345）**、クラウドセッションが `.claude/skills` 配下の mods をロード（v2.1.335））
 
 前回: 2026-11-22（巡回更新。v2.1.330 時点: Claude プロジェクトのクラウドスレッドがリポジトリの skills / agents / commands をロードする変更、スキル `model` 設定の波及縮小、auto モードのサブエージェント最終レポート審査を反映）
 
@@ -356,7 +358,9 @@ Claude Code に同梱されるスキル:
 |:--|:--|
 | `/init` | CLAUDE.md の自動生成。`CLAUDE_CODE_NEW_INIT=1` でスキル・フック・個人メモリファイルも案内するインタラクティブフローに切替。OpenAI Codex / Google Gemini CLI の設定を検出した場合は `/import` での取り込みを提案する |
 | `/diff` | ワーキングツリーの変更（Claude の編集を含む）をレビューする。フルスクリーンレンダリング時は会話の横に **diff パネル**を開き、Claude の編集に追随して更新され続ける（`/diff` 再実行かヘッダの `✕` で閉じる）。要件はフルスクリーン・git リポジトリ・端末幅 110 桁以上・**v2.1.287 以降**（v2.1.260 で導入後、公式ドキュメントが要件バージョンを v2.1.287 に引き上げ）で、満たさない場合（classic レンダラ等）は `cc-plugin-diff` mod 由来の **diff ダイアログ**（ソースピッカー・`ask` ボタン・Tab 操作付き）が開く。従来の diff ビューア（プロンプト位置に開き Esc で閉じる）になるのは mod を無効化した場合のみ（2026-11-15 巡回で記述更新）。端末幅 144 桁以上なら Claude がファイル編集を始めた時点で自動的に開く。パネルでは行をマウス選択して次のプロンプトに添付でき、`Ctrl+X B`（`app:cycleDiffBase`）で比較基準を「今セッションの変更 → 未コミット全体 → 既定ブランチからの分岐点以降」と巡回する（プロジェクトごとに記憶）。テスト・生成ファイルと当セッション以前の変更は折りたたまれる |
-| `/plan [description]` | Claude に作業前の計画を書かせる。説明を渡すとそのタスクで即座に開始（例: `/plan fix the auth bug`）。**v2.1.348 以降は既定でサイドバーに計画を出し、Claude は `ExitPlanMode` を呼ばずに計画を実行する**（従来は必ずプラン モードに入った）。**セッション開始時に設定ファイルまたはプラグインの `hooks/hooks.json` のフック `matcher` に `ExitPlanMode`（`*` を含む）が入っていると、代わりに従来のプラン モードに入る** — 詳細と含意は [hooks.md §5](hooks.md) 参照。`EnterPlanMode` ツールの説明も「plan mode またはサイドバーで設計させる」に改訂された |
+| `/plan [open\|description]` | Claude に作業前の計画を書かせる。説明を渡すとそのタスクで即座に開始（例: `/plan fix the auth bug`）。**`/plan open`（ローカルターミナルセッション、2026-12-18 巡回で収載）でセッションの計画をサイドバーまたはエディタで開く。エディタで開いた場合は Claude Code がプランモードも有効化する**。**v2.1.348 以降は既定でサイドバーに計画を出し、Claude は `ExitPlanMode` を呼ばずに計画を実行する**（従来は必ずプラン モードに入った）。**セッション開始時に設定ファイルまたはプラグインの `hooks/hooks.json` のフック `matcher` に `ExitPlanMode`（`*` を含む）が入っていると、代わりに従来のプラン モードに入る** — 詳細と含意は [hooks.md §5](hooks.md) 参照。`EnterPlanMode` ツールの説明も「plan mode またはサイドバーで設計させる」に改訂された |
+| `/notifications` | **v2.1.348+（段階ロールアウト。2026-12-18 巡回で収載）**。そのセッションの通知（期限切れ間近のログイン、サインインが必要な MCP サーバー等）を一覧する。`/` メニューに出ているかで提供可否を判断する |
+| `/project [id\|address\|clear] [--save]` | **v2.1.345+（Enterprise プランの beta、機能フラグ取得が必要。2026-12-18 巡回で収載）**。このセッションの使用量レポートを紐づける claude.ai Project を設定する。引数なしで現在の Project を表示、`--save` 付きで同一フォルダで開始する以後のセッションにも保存（`clear --save` で解除）。設定は Claude Code 再起動までで、v2.1.347+ のバックグラウンドセッションは再起動を跨いで保持。`claude -p` や agent team の split pane には環境変数 `CLAUDE_CODE_ATTRIBUTION_PROJECT` を使う。優先順位は 環境変数 > `/project` > 設定ファイルの `attributionProject` > 組織既定（ただし managed settings が `attributionProject` を設定している場合は `/project` より優先） |
 | `/powerup` | Claude Code機能のインタラクティブレッスン＋アニメーションデモ |
 | `/security-review` | セキュリティ脆弱性分析 |
 | `/review [effort] [flags] [target]` | **v2.1.223 以降は `/code-review` のエイリアス**（同じ effort レベル・フラグ・ターゲットを受け付け、レベル省略時は最後にタイプした low〜max レベルを再利用）。それ以前は独立コマンドで、GitHub PR の単一パス読み取り専用レビュー（引数なしでオープン PR 一覧から選択。v2.1.186〜v2.1.201 は `/code-review medium` と同じマルチエージェントエンジン） |
@@ -436,7 +440,7 @@ MCPサーバーが公開するプロンプトは `/mcp__<server>__<prompt>` 形�
 | `/design [brief]` | **バンドルスキル**（リサーチプレビュー、v2.1.234 以降）。Claude Design のアートボードワークフローを CLI / Claude Code Desktop に持ち込み、Artifacts 基盤で編集可能なアートボードのキャンバスを公開する。ブリーフを渡すと UI 案を複数生成し、ユーザーが選んだ案を Claude に実装させる流れ。Pro / Max / Team / Enterprise、かつ [Artifacts が利用可能なセッション](https://code.claude.com/docs/en/artifacts#availability)で利用可。アカウントで保存が有効ならキャンバス上でアートボードを編集して新バージョンを公開でき、無効ならドラフトの閲覧と PNG / PDF エクスポートのみ。2026-09-01 巡回で公式 commands リファレンスに収載されたことを確認。2026-09-30 の commands リファレンス改訂で「Design artifact」の呼称が「**Claude Design** artifact」に変更。**2026-11 commands リファレンス改訂で要件が「v2.1.265 以降＋[Design テンプレートが利用可能なアカウント](https://code.claude.com/docs/en/artifacts#start-from-a-slides-design-or-docs-template)」に変更**: 組織が Design テンプレートをオフにしていると `/design` はデザインを作らない。Artifacts が無い Bedrock / Vertex / Foundry / AWS 上の Claude Platform では利用不可。**サブコマンド `/design consent` / `/design revoke`**: Claude Design へのアクセスを許可 / 取り消す。Claude の応答が `/design consent` の実行を求めてきたら自分でタイプする（2026-11-05 commands リファレンスで確認） |
 | `/slides [brief]` | **バンドルスキル**。ブリーフから新規プレゼンテーションを **Claude Slides** [artifact](https://code.claude.com/docs/en/artifacts#make-a-slide-deck) として作成する（例: `/slides a quarterly review of the platform team`）。要 v2.1.265 以降＋Artifacts が利用可能なセッション＋Slides テンプレートが利用可能なアカウント。2026-09-30 巡回で公式 commands リファレンスへの収載を確認 |
 | `/design-sync [hint]` | **バンドルスキル**。リポジトリの React デザインシステムを変換して Claude Design にアップロードし、生成デザインに実コンポーネントを使わせる。claude.ai への接続が必要なため Bedrock / Vertex / Foundry / AWS 上の Claude Platform / Claude apps gateway 経由では利用不可。**アップロード先のスタンドアロン claude.ai/design サイトは 2026-12-14 までに閉鎖予定**（2026-11 commands リファレンス改訂で明記。[移行ガイド](https://support.claude.com/en/articles/17440474-migrate-from-standalone-claude-design-to-claude)参照） |
-| `/design-login` | claude.ai アカウントで `/design-sync` のデザインシステムアクセスを認可。このサインインはスタンドアロン claude.ai/design サイト向けで、**同サイトは 2026-12-14 までに閉鎖予定** |
+| `/design consent`, `/design revoke`, `/design-login` | **v2.1.349 で削除**（2026-12-18 巡回で反映）。スタンドアロン claude.ai/design が閉鎖したため。**`/design-sync` はこれらを必要としなくなった**（それ以前のバージョンでは `/design-sync` が求めた場合に `/design-login` を実行する）。あわせて `/design-sync` は **Design System artifact へのみ公開**するよう変更された |
 | `/fewer-permission-prompts` | **バンドルスキル**。トランスクリプトから頻出の読み取り専用 Bash / MCP 呼び出しを抽出し、プロジェクト `.claude/settings.json` に優先度付き allowlist を追加 |
 | `/import [codex\|gemini\|cursor] [--dry-run] [--yes]` | 他のコーディングエージェント（OpenAI Codex / Google Gemini CLI / **Cursor**）の設定（指示ファイル・MCP サーバー・コマンド・サブエージェント・スキル）を Claude Code に取り込む。**Cursor からの取り込みは v2.1.265 以降**（2026-11 commands リファレンス改訂で収載）。`-p` の非対話モードでは検出結果と確認用コマンドを表示する。Bedrock / Vertex / Foundry / AWS 上の Claude Platform / Claude apps gateway 経由、および feature flag 取得を止めたセッションでは利用不可 |
 | `/statusline` | ステータスラインの設定。引数なしでシェルプロンプトから自動構成 |
@@ -470,6 +474,45 @@ MCPサーバーが公開するプロンプトは `/mcp__<server>__<prompt>` 形�
 | `/ultraplan <prompt>` | 削除。プランモードを使用する（以前は Claude Code on the web セッションへ計画タスクを送っていた） |
 
 ---
+
+## 2.7 `/ship` / `/steward` と Claude Ship エージェント群（2026-12-18 巡回で収載。3回積み残しの TODO を決着）
+
+公式ドキュメント `ship-command*` / `approvals*` / `pr-steward*` 群を精査して収載した。**ハーネス設計に効くのは「ウォッチ中に何が自動で起き、何がハーネスの前提を壊すか」**なので、運用手順の網羅ではなくそこに絞る。
+
+### 2.7.1 `/ship` と `/steward`（セッション内で動く。ユーザー名義・ユーザーの使用量）
+
+| コマンド | 内容 |
+|:--|:--|
+| `/ship [level] [pr] [+bot]` | **バンドルスキル**。未コミットの変更をコミットし未プッシュのコミットをプッシュ → ブランチに PR が無ければ作成 → **レビュー** → そのままセッション内で**ウォッチ**（レビュー指摘・レビューコメント・失敗チェックに対してコミットをプッシュ）。`/ship stop` でウォッチ終了 |
+| `/steward [pr] [+bot]` | **バンドルスキル**。`/ship` のレビューを**省いて**オープン PR のウォッチだけを開始。エイリアス `/ship:steward` |
+
+- **コードホスト**: GitHub は **v2.1.333+**。**GitLab / Bitbucket / Azure DevOps は v2.1.348+**（2026-12-18 巡回で収載。公式コマンド表の文言も「GitHub pull request」→「GitHub, GitLab, Bitbucket, or Azure DevOps」に改訂された）。ただし GitHub 以外は **Claude API キー / HIPAA 対応組織では利用不可**で、Claude apps gateway・Bedrock 等のクラウドプロバイダ経由でも未対応（これらのセッションは**レビューと limited watch のみ**）。GitLab / Bitbucket / Azure DevOps では `CodeHost` ツール（[tools.md](tools.md) §2）経由でコメント・スレッド解決・失敗チェック再実行を行う
+- **git 2.38+**。ネイティブ Windows のウォッチは Git for Windows ＋ v2.1.339+
+- **権限モード**: 無人で動かすなら **auto モード**。Manual / `acceptEdits` では各プロンプトで停止する。**plan モード・`bypassPermissions` モード・バックグラウンドセッションではウォッチが始まらない**
+- **auto モードでウォッチが無確認で行うこと**: レビュー指摘への対応、レビュー要約コメント1件の投稿、ブランチへの push、base ブランチのマージ（コンフリクト解消）、失敗チェックへの対応と（多くのホストで）再実行、レビューコメントへの返信・スレッド解決・GitHub では re-request review。**マージは行わない**（ユーザーが行う）
+- **リポジトリにウォッチ用の指示を置ける**: `.claude/skills/steward/SKILL.md`（リポジトリ最上位）。**PR Steward も同じファイルを読む**。ウォッチ中にこのファイルを自分で編集するとウォッチが終了する
+- **ウォッチ中に Claude から拒否されるコマンド**（ユーザーからのメッセージなしに Claude が動く場合）: `git stash` / `git reset` / `git checkout` / `git add -A` / `git commit -a`
+- **ウォッチが終わる条件（ハーネス設計上の注意）**: PR のマージ / クローズ / PR Steward によるラベル付与 / 7日経過、ターミナルでの `Esc`・`Ctrl+C`（**確認なしで1回で終わる**）、**別ブランチへの checkout や git 設定変更**（`git push -u` / `git branch -u` を含む）、セッション終了・`/clear`・`/resume`・`/branch`・別のウォッチや `/loop` の開始・次回チェック時に plan モードだったとき、エラー / プロンプト拒否 / 利用上限
+- **セキュリティ上の前提**: ウォッチは**base ブランチにマージできる人・自分のブランチに push できる人全員を信頼できる場合にのみ**動かす（彼らはユーザーの資格情報でユーザーのマシン上のプログラムを実行させられる）。`/ship` はファイル**名**しか見ないため、`.env` 以外のファイル内の秘密は自分で確認する。`Read(./notes.txt)` のような deny ルールはコミット対象から外す役には立たない
+- **「先に確認して」はハーネスで強制できない**: Claude への依頼メッセージとして伝えることはできるが、**Claude Code が強制する仕組みではない**と公式が明記している。承認ゲートが必要ならウォッチを使わず `/code-review` + 手動プッシュにする
+
+### 2.7.2 Claude Ship の3エージェント（組織課金。セッション外で動く）
+
+`/ship` / `/steward` が**ユーザーのセッション内・ユーザー名義・ユーザーの使用量**で動くのに対し、Claude Ship のエージェントは **Claude GitHub App として動き組織の usage credits に課金**される。ハーネスからは起動できないので、**ハーネス側は「これらが同じ PR に同時に働きうる」前提で設計する**。
+
+| エージェント | 概要 |
+|:--|:--|
+| **Code Review** | PR を自動レビュー |
+| **PR Steward** | PR をウォッチし、失敗チェック・マージコンフリクト・レビューフィードバック・Claude Approvals チェックに対して**確認なしに**コミットを push し返信する。ウォッチ中の PR には `claude-pr-steward-watching` ラベルが付く。開始条件は PR のオープン / 再オープン / draft → ready、または未着手のオープン PR への次の push。**draft・fork からの PR・write 権限の無い人が開いた PR はスキップ**。停止はラベル除去または `@claude stop` コメント。github.com または connected GitHub Enterprise Server（443）、Team / Enterprise プラン。ZDR / HIPAA / CMEK 組織では利用不可 |
+| **Claude Approvals** | `.claude/approvals.yml` のポリシーに従い「誰の承認があと何人必要か」を **Claude Approvals チェック**として GitHub PR に報告する。**public beta、Team / Enterprise、github.com（GitHub Enterprise Cloud 含む）**。ZDR / HIPAA / CMEK では利用不可、FERPA / Access Transparency 設定では開始不可 |
+
+**Claude Approvals でハーネス設計上押さえるべき点**:
+
+- ポリシーは `.claude/approvals.yml`（`version` / `mode` / `rules[]`。各ルールは `purpose` / `paths` / `verdict: {claude: comments|approves, seats: N}` / `advisory`）。**デフォルトブランチ上のポリシーが読まれる**
+- **`mode: observe` から始める**のが公式手順。observe モードでもチェックは「ポリシーならこう判定する」を表示し、**レビューと分類器の実行は課金される**
+- **人のレビュー無しにマージされうるケース**: チェックを required にしていない / `seats: 1`（著者だけで満たせる）/ `seats: 0`（人のレビュー無しでマージ可）/ GitHub のブランチルールが Claude の approve を1件としてカウントする / ルールに `claude: approves` を置いている
+- **ポリシーファイルを置くと、その配下のファイルだけを変更する PR では自動 Code Review が止まる**（enforced でも observe でも）。自動レビューを維持するには**ルールの `advisory` に `claude/code_review` を列挙する**。**既存の自動レビュー運用があるリポジトリに approvals.yml を足すと、黙ってレビューが止まる**ので要注意
+- ポリシーファイルをデフォルトブランチにマージできる人は誰でも Approvals を有効化できる。組織 Owner は組織全体で無効化でき、その場合はポリシーをマージしてもオフのまま
 
 ## 3. スケジュールタスク
 
@@ -796,7 +839,7 @@ mods API の各メソッド（`fs.read` 等）もイベントとして後続 mod
 | **Explore** | メインセッションのモデルを継承。**メインが Fable のとき**（2026-10 ドキュメント改訂で「Opus 上限」から記述変更）: サブスクリプション / Console / `ANTHROPIC_BASE_URL` の LLM ゲートウェイでは `opus` エイリアスが解決する Opus モデルで実行、Bedrock / Agent Platform / Foundry / Claude Platform on AWS / Claude apps gateway ではメインのモデルのまま | 読み取り専用のコードベース探索。quick/medium/very thorough の3段階 |
 | **Plan** | 継承 | プランモード時のリサーチ。読み取り専用 |
 
-> **ビルトインの上書き**: `Explore` という名前の user / project サブエージェントはビルトインを上書きし、自身の `model` フィールドを保持する（`model: haiku` を定義すれば探索を安価なモデルで実行できる）。全サブエージェントを単一モデルに強制するには `CLAUDE_CODE_SUBAGENT_MODEL` + `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`（§5.5 参照）。
+> **ビルトインの上書き**: `Explore` という名前の user / project サブエージェントはビルトインを上書きし、自身の `model` フィールドを保持する（`model: haiku` を定義すれば探索を安価なモデルで実行できる）。**ただしセルフホストランナーで `--trust-workspace false` の場合、v2.1.349 以降はビルトイン名を持つ project サブエージェント（`Explore` 等）が無視される**（ツール上限・ターン上限ごと。2026-12-18 巡回で反映。**CI でビルトイン名の上書きに依存するハーネスはリネームが必要**）。全サブエージェントを単一モデルに強制するには `CLAUDE_CODE_SUBAGENT_MODEL` + `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`（§5.5 参照）。
 
 | エージェント | モデル | 用途 |
 |:--|:--|:--|
@@ -901,7 +944,7 @@ model: sonnet
 
 ### 5.7.1 ネスト実行（v2.1.172+）
 
-サブエージェントは自身のサブエージェントをスポーン可能。**既定の深度はメイン会話の下に3階層**（`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` で変更、`1` でネスト無効化。v2.1.219〜）。深度上限に達したサブエージェントからは `Agent` ツールが取り除かれる（**fork は例外でツールは残るが、呼ぶとスポーンせずエラーを返す**）。同時実行は既定 20（`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`。ultracode 有効セッションは上限なし。`/subtask` の fork と完了済みサブエージェントの resume はスロットを占有するが上限チェックを受けない）。サブエージェントとコンパクションはセッションの拡張思考設定を継承する（v2.1.198）。
+サブエージェントは自身のサブエージェントをスポーン可能。**既定の深度はメイン会話の下に3階層**（`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` で変更、`1` でネスト無効化。v2.1.219〜）。深度上限に達したサブエージェントからは `Agent` ツールが取り除かれる（**fork は例外でツールは残るが、呼ぶとスポーンせずエラーを返す**）。同時実行は **v2.1.349 で既定 20 → 64 に引き上げ（メモリ 4 GB 以下の環境では 32）**（2026-12-18 巡回で反映。`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` で変更可。ultracode 有効セッションは上限なし。`/subtask` の fork と完了済みサブエージェントの resume はスロットを占有するが上限チェックを受けない）。サブエージェントとコンパクションはセッションの拡張思考設定を継承する（v2.1.198）。
 
 ### 5.8 サブエージェントの再開
 
