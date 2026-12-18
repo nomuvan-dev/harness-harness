@@ -1,6 +1,8 @@
 # 共通概念対照表
 
-最終更新: 2026-08-20
+最終更新: 2026-12-19（巡回更新。**§4 権限管理の対照表を訂正**: Codex の `prefix_rule()` により個別許可・個別拒否が対応付く。ルールの CI 検証（`codex execpolicy check`）は Codex 固有の強みとして追加）
+
+前回: 2026-08-20
 
 Claude Code と Codex CLI が共有する概念の対照表。harness-harness による抽象化レイヤー設計の基盤とする。
 
@@ -100,13 +102,14 @@ servers:
 
 | 概念 | Claude Code | Codex CLI | 抽象化の方針 |
 |:--|:--|:--|:--|
-| **権限モデル** | ツール単位の細粒度制御 | ポリシーベースの段階制御 | 抽象レイヤーでは「安全度レベル」として統一 |
+| **権限モデル** | ツール単位の細粒度制御 | **ポリシーベースの段階制御 ＋ コマンドプレフィックス単位の `.rules`** | 抽象レイヤーでは「安全度レベル」として統一。**2026-12-19 更新**: Codex の `prefix_rule()`（[specs/codex/configuration.md](../specs/codex/configuration.md) §5.5）により、個別許可・個別拒否も表現できるようになった（従来「粒度が異なる」で片付けていた部分が対応付く） |
 | **デフォルト動作** | 確認あり | `on-request`（確認あり） | 同等 |
 | **全許可** | `permissions.allow: ["Bash(*)"]` 等 | `approval_policy = "never"` | 概念は同等。非推奨 |
 | **全バイパス** | `bypassPermissions` | `--yolo` | 両方とも非推奨 |
 | **読み取り専用** | `permissions.allow: ["Read", "Grep", "Glob"]` | `approval_policy = "untrusted"` | 近い動作 |
-| **個別許可** | `permissions.allow: ["Bash(npm test)"]` | `/permissions` で設定 | 粒度が異なる |
-| **個別拒否** | `permissions.deny: [...]` | なし | Claude 固有 |
+| **個別許可** | `permissions.allow: ["Bash(npm test)"]` | `prefix_rule(pattern = ["npm","test"], decision = "allow")`（`/permissions` の TUI 許可も `~/.codex/rules/default.rules` へ書き込まれる） | **2026-12-19 更新**: 対応付く。Claude は「ツール名＋入力パターン」、Codex は「`execvp` 引数リストのプレフィックス」が単位 |
+| **個別拒否** | `permissions.deny: [...]` | `prefix_rule(..., decision = "forbidden")` | **2026-12-19 訂正（従来「なし。Claude 固有」としていた）**。最も厳しい決定が勝つ（`forbidden` > `prompt` > `allow`） |
+| **ルールの検証** | なし（`/permissions` で実挙動を確認） | **`codex execpolicy check --rules <file> -- <cmd>`** ＋ ルール内の `match` / `not_match` | **Codex 固有の強み**。ハーネスが配る権限ルールを CI で回帰テストできる |
 | **TUI 設定** | `/permissions` | `/permissions` | 同等 |
 
 ### 4.1 安全度レベルの統一マッピング

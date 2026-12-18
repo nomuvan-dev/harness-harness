@@ -1,5 +1,78 @@
 # harness-harness 更新履歴
 
+## 2026-12-19 — 公式ドキュメント巡回
+
+### 巡回の前提
+
+前回巡回（2026-12-18）からの差分巡回。**Phase 1 で `llms.txt` との機械的突合を実施**し、Claude Code 側は 230 ページ中 102 件しか追跡していなかった状態から、ハーネス設計に効く 42 ページを追加した。
+
+**さらに今回は Codex 側の同じ穴を塞いだ**。前回まで Codex 側の追跡は changelog / `hooks.md` / `build-plugins.md` / `app-server.md` / `build-skills.md` の5本だけで、**`learn.chatgpt.com/llms.txt` が列挙する 210 ページのうち `config-file/config-reference.md` / `agent-configuration/rules.md` / `permissions.md` / `sandboxing.md` / `reference/commands.md` といった中核ページが丸ごと未追跡**だった。`specs/codex/configuration.md` は過去の巡回で得た断片と app-server リファレンス由来の記述で組み上がっており、**一次情報である設定リファレンスと突合されていなかった**。今回 32 ページを追加取得した。
+
+取得は計 177 URL（Claude 側 144＋Codex 側 32＋`learn.chatgpt.com/llms.txt`）。`kb/skills/_index.md` の `last_patrol` が 2026-12-13（6日前）のため、**Phase 3.5（スキルエコシステム巡回）はスキップ**した。
+
+### 検出した変更
+
+**Claude Code: v2.1.352（2026-12-17）**。改善6件・バグ修正73件の大型リリース。ハーネス観点の目玉:
+
+1. **`deny` / `ask` ルールが MCP ツールの個別パラメータを対象にできるようになった** — `mcp__github__create_pull_request(repo:acme*)`。「この MCP ツールは特定リポジトリに対してのみ禁止」が書けるようになった。**settings-reference / permissions ページには未収載＝changelog 先行**
+2. **サブエージェントからメッセージが届くと、1分以上動いているコマンドがバックグラウンドへ移され、`PostToolUse` フックが「出力なしの成功」を受け取る**（Bedrock / Vertex / Foundry またはテレメトリオフ時）。v2.1.349 の `sleep` の件が `sleep` 以外へ広がった形で、**サブエージェントを並走させるハーネスでは任意の長時間コマンドの出力がフックから見えなくなる**
+3. **`/code-review` の nit / pre-existing 既定非表示と「見逃したバグを探す」挙動が `claude -p` / VS Code にも適用**（Opus 5.5 / Fable の max 未満 effort）。**CI で件数を閾値判定しているハーネスは挙動が変わる**
+4. **`/code-review --stack`** — 積み上げブランチをまとめてレビューし findings をブランチ別にグルーピング、`--comment` で各ブランチの PR に投稿
+5. **（破壊的）セルフホストランナーで workspace trust 有効時、`EnterWorktree` がサブモジュールやセッション開始時以外のリポジトリを拒否**
+6. **managed settings の `PreToolUse` フックが `updatedInput` にツール未定義のフィールドを返すとビルトインツールが拒否される問題を修正** — managed でフックを配るハーネスは返すキーをツールのスキーマに厳密に合わせること
+7. 新キー **`pluginRedirects`**（Managed。プラグインを組織管理の検証済みコピーへ移行、有効状態とオプションを引き継ぐ）/ **`sandbox.network.allowLocalPorts`**（macOS。localhost の特定ポートのみ許可）/ **`OTEL_LOG_TOOL_NAMES`**（MCP・スキル・プラグイン名をテレメトリへ。**スキル棚卸しに使える**）。いずれも changelog 先行
+8. **削除**: `CLAUDE_CODE_ENABLE_XAA` 系の実験的 MCP サインイン（`claude mcp xaa` / `--xaa` / `oauth.xaa` / `xaaIdp`）。specs には元から未収載だったため訂正は不要だった
+9. **`CLAUDE_CONFIG_DIR` が `~` 始まりだと展開されず、プロジェクトごとに別の config フォルダができる**旨の起動時警告
+10. 重大バグ修正: **worktree 削除が内部にマウントされたディスク / フォルダのファイルを消す（Linux / WSL）**、**`claude purge` が似たパスの別プロジェクト（`my-app` の purge で `my_app`）のセッションを消す**
+
+**ドキュメント本文のみの変更（changelog に出ない）**:
+
+- **Skills over MCP の public beta 表記が外れ、2027-01-21 に Team / Enterprise で既定オンになることが告知された**。オフのままにするには**コネクタ側の「Keep disabled」と managed settings の `disableDirectMcpSkills: true` の両方**を 1/21 までに設定する。**`Skill(mcp__<server>__*)` の deny ルールを持たないハーネスは、1/21 を境に未検査のスキルがスキル一覧に混ざる**
+- コネクタ由来スキルは **v2.1.347 以降が必要**。Enterprise のカスタムロールには Roles 側で「Skills over MCP」権限が別途必要
+- ZDR / CMEK 組織でのスキャン例外と可否条件の整理が変わった（旧記述は誤りになっていたため訂正）
+- **Claude Ship Admin 権限による管理委譲**（Enterprise）。Owner 以外が Code Review / PR Steward / Claude Approvals を設定できる。**管理ページ URL も `admin-settings/claude-code#code-review` → `admin-settings/claude-ship#code-review` へ移動**
+- settings-reference: `modelPricing` の `overrides` は5単価すべてが必要（レガシー `cacheWrite` が未設定分を埋める）、Haiku 5.5 の `longPrompt` は `abovePromptTokens: 100000` を含む。`attributionProject` の優先順位にクラウドセッション / Remote Control の規則とサブフォルダ規則が追加
+
+**Codex CLI: 0.179.0（2026-12-17）**。TUI 中心だが2点が効く:
+
+- **サンドボックス化コマンドを「サンドボックス制限なし」で再試行する際に、別途の承認を要求する**ようになった（#67933）。**承認1回で通る前提の無人運用はここで止まりうる**
+- **読み取り専用のサンドボックス制限がシンボリックリンク経由のディレクトリアクセスでも維持される**（#68036）。`allowRead` 制限の迂回穴が塞がれた
+- ほか `/mcp login` のサーバー名補完、Linux ARM64 向け静的リンク ripgrep 同梱（Alpine 対応）
+
+**Codex ドキュメント（新規追跡で判明した未収載仕様）**:
+
+- **`.rules` ファイルと `prefix_rule()`** — Starlark による実行ポリシー。`specs/codex/` に `rules` の言及が1箇所（`granular.rules` の行）しかなく、**Codex 側の権限ルール機構そのものが未収載だった**。最重要はシェルラッパーの扱いで、**プレーンな線形チェーンは個別コマンドに分割評価されるが、リダイレクト・コマンド置換・変数代入・ワイルドカード・制御構文を含むと `bash -lc` 全体として判定され、個別コマンドの allow ルールが効かない**
+- **権限モード（Approve for me / Ask for approval）** — `permission-modes` ページ自体が未追跡だった
+
+### 積み残し TODO の決着
+
+- **（決着）`[permissions.<name>.network]` の managed 制約と execpolicy ルールを app-server README 待ちにしていた件** → 公式ドキュメント `agent-configuration/rules` を取得できたので `specs/codex/configuration.md` §5.5 として収載
+- **（決着）`SKILL.json` と `agents/openai.yaml` の優先関係**（3回積み残し） → 公式スキルドキュメントは `SKILL.md` ＋ `agents/openai.yaml` のみを規定し **`SKILL.json` に一切言及していない**。`SKILL.json` が現れるのは app-server リファレンス（クライアント実装者向け RPC 仕様）だけなので、**ハーネスが書く側として従うのは `agents/openai.yaml` のみ**と結論し、§6.5 に明記して以後再掲しないこととした
+
+### 次回以降の TODO
+
+1. **（最優先）今回新規追加した 74 ページ（Claude 42＋Codex 32）のうち、specs と突合したのは Codex 側の `agent-configuration/rules.md` / `permission-modes.md` / `build-skills.md` の3件のみ**。残りは**ハッシュと本文を `.patrol-cache/md/` に保存しただけ**なので、次回は「unchanged だから見なくてよい」と判断してはならない。**未突合のまま本文キャッシュに入れたページは、差分が出なくても一度は specs とカバレッジ突合する必要がある**。特に harness 設計に効くのは Claude 側 `agents.md` / `checkpointing.md` / `how-claude-code-works.md` / `sandbox-environments.md` / `server-managed-settings.md` / `claude-ship.md` / `plugins/*`、Codex 側 `config-file/config-reference.md`（157KB）/ `developer-commands.md`（64KB）/ `permissions.md` / `sandboxing.md` / `agent-configuration/subagents.md` / `reference/commands.md`
+2. **`specs/codex/configuration.md` と `config-file/config-reference.md` の全キー突合** — 今回 157KB の一次情報を初めて取得したが、`.rules` / 権限モード以外のキーは突合していない。**specs/codex 側は Claude 側ほど一次情報と照合されていない**ため、専用の回を設ける価値がある
+3. **`specs/codex/commands.md` と `reference/commands.md` / `developer-commands.md` の突合**（270 行 vs 26KB＋64KB。カバレッジに差がある可能性が高い）
+4. **Claude 側の未追跡で残っているページ**: `agent-sdk/*`（34 ページ）/ `self-hosted-environments-*` / `claude-apps-gateway-*` / `llm-gateway-*` / `desktop-ssh-*` / `vs-code-*`。Agent SDK は CLI ハーネスとは別製品だが、`agent-sdk/hooks.md` / `plugins.md` / `skills.md` / `permissions.md` は仕様が CLI と共有されうるので次回判断する
+5. **`cc-plugin-plan` mod とサイドバー計画の実挙動確認**（前回からの持ち越し。`ExitPlanMode` フックによる計画承認ゲートを持つハーネスでの影響をドッグフーディングで確かめる）
+
+### 更新ファイル
+
+- `specs/claude/changelog.md` — v2.1.352 セクション新設、2026-12-19 巡回記録
+- `specs/claude/configuration.md` — `deny` / `ask` の MCP パラメータ指定、新キー `pluginRedirects` / `sandbox.network.allowLocalPorts`、新環境変数 `OTEL_LOG_TOOL_NAMES` と未収載だった `USE_BUILTIN_RIPGREP`、`CLAUDE_CONFIG_DIR` の `~` 警告、`wheelScrollAccelerationEnabled` 既定変更、`modelPricing` の補足、バックグラウンド化と `PostToolUse`
+- `specs/claude/mcp.md` — **§8.15 に 2027-01-21 の既定オン化の警告ブロックを新設**、public beta 表記の削除、コネクタスキルの v2.1.347 要件、カスタムロール権限、ZDR / CMEK の可否条件とスキャン例外の訂正
+- `specs/claude/skills-and-commands.md` — `/code-review --stack` と `-p` / VS Code への nit 非表示適用、**§2.7.2 に Claude Ship Admin 委譲の注記**と管理ページ URL 移動
+- `specs/claude/hooks.md` — managed `PreToolUse` の `updatedInput` 未定義フィールド問題の修正を追記
+- `specs/claude/tools.md` — バックグラウンド化の範囲拡大、**`EnterWorktree` の破壊的変更**、`Artifact` 上限 32 MiB
+- `specs/codex/changelog.md` — CLI 0.179.0 セクション新設、2026-12-19 巡回記録
+- `specs/codex/configuration.md` — **§5.5 `.rules` / `prefix_rule()` を新規収載**、**§5.6 権限モードを新規収載**、§6.5 に `SKILL.json` との優先関係の決着を明記
+- `mapping/claude-to-codex.md` — **§3 権限対応表の訂正**（`permissions.deny` は `prefix_rule(decision="forbidden")` に対応。従来「対応なし。AGENTS.md に書け」としていたのは誤り）
+- `mapping/shared-concepts.md` — **§4 権限管理の対照表の訂正**（個別許可・個別拒否が対応付く。`codex execpolicy check` によるルールの CI 検証を Codex 固有の強みとして追加）
+- `kb/update-history.md` — 本エントリ
+
+---
+
 ## 2026-12-18 — 巡回の自己評価と patrol-docs スキルへの反映
 
 `logs/evaluations/2026-12-18-patrol-docs-feedback.md` に自己評価を記録し、`.claude/skills/patrol-docs/SKILL.md` に反映した。

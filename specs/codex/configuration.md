@@ -1,6 +1,8 @@
 # OpenAI Codex CLI 設定仕様
 
-最終更新: 2026-12-16（巡回更新。**プラグイン同梱フックの2点を追補**（公式 hooks ドキュメント本文と突合）: ①**プラグイン更新で同梱スクリプトの中身が変われば、フック定義が同一でも再レビューが要求される**、②マニフェストの `hooks` エントリは `./` 始まりのパス / パス配列 / インライン hooks オブジェクト / その配列のいずれでもよく、**定義した場合は既定の `hooks/hooks.json` ではなくマニフェストのエントリが使われる**。Codex CLI の新安定版はなし（0.177.4 のまま）。以下は 2026-12-13 巡回時の記録。0.172.0〜0.177.3 を反映: **同期フックの `onFailure: block`（0.173.0）**、**Agent Plugins が `plugin.json` でフックを宣言可能に（0.175.0）**、**`features.daemon_updates = false` による管理者のデーモン更新ブロック（0.173.0）**、**`tui.max_conversation_width`（0.175.0）**、**`config_server.oauth` の自動発見（0.173.0）**、**connected app ツールごとの承認 reviewer（0.172.0）**、**`code_mode_host_grpc` の非推奨化（0.172.0）**、MCP 接続共有の既定化（0.173.0）。**破壊的: `-c` / `--config` の非推奨化（0.175.0）** は commands.md 参照）
+最終更新: 2026-12-19（巡回更新。**`learn.chatgpt.com` 側の未追跡ページ 32 件を新規に巡回対象へ加え、Codex ハーネス設計の中核仕様を3点収載**: ①**§5.5 `.rules` ファイルと `prefix_rule()`** — Starlark による実行ポリシー（`allow` / `prompt` / `forbidden`、最も厳しい決定が勝つ、`match` / `not_match` のインラインテスト、`codex execpolicy check` での検証）。**最重要はシェルラッパーの扱い**で、プレーンな線形チェーン（`&&` / `||` / `;` / `|`）は個別コマンドに分割評価されるが、**リダイレクト・コマンド置換・変数代入・ワイルドカード・制御構文を含むと `bash -lc` 全体として判定され、個別コマンドの allow ルールが効かない**。従来「app-server README 待ち」としていた TODO をこれで決着、②**§5.6 権限モード**（Approve for me = Auto-review 行き / Ask for approval = 人が各要求をレビュー。CLI では `/permissions`。**モードの存在をハーネスが前提にしない**）、③**`SKILL.json` と `agents/openai.yaml` の優先関係の TODO を決着**（§6.5。公式スキルドキュメントは `SKILL.md` ＋ `agents/openai.yaml` のみを規定し `SKILL.json` に言及しない。`SKILL.json` は app-server リファレンス限定の経路なので、ハーネスが書く側として従うのは `agents/openai.yaml` のみ。以後再掲しない）。あわせて CLI 0.179.0（2026-12-17）で**サンドボックス外での再試行に別途承認が必要**・**読み取り専用制限が symlink 経由でも維持**（[changelog.md](changelog.md)）。以下は 2026-12-16 巡回時の記録。）
+
+前回: 2026-12-16（巡回更新。**プラグイン同梱フックの2点を追補**（公式 hooks ドキュメント本文と突合）: ①**プラグイン更新で同梱スクリプトの中身が変われば、フック定義が同一でも再レビューが要求される**、②マニフェストの `hooks` エントリは `./` 始まりのパス / パス配列 / インライン hooks オブジェクト / その配列のいずれでもよく、**定義した場合は既定の `hooks/hooks.json` ではなくマニフェストのエントリが使われる**。Codex CLI の新安定版はなし（0.177.4 のまま）。以下は 2026-12-13 巡回時の記録。0.172.0〜0.177.3 を反映: **同期フックの `onFailure: block`（0.173.0）**、**Agent Plugins が `plugin.json` でフックを宣言可能に（0.175.0）**、**`features.daemon_updates = false` による管理者のデーモン更新ブロック（0.173.0）**、**`tui.max_conversation_width`（0.175.0）**、**`config_server.oauth` の自動発見（0.173.0）**、**connected app ツールごとの承認 reviewer（0.172.0）**、**`code_mode_host_grpc` の非推奨化（0.172.0）**、MCP 接続共有の既定化（0.173.0）。**破壊的: `-c` / `--config` の非推奨化（0.175.0）** は commands.md 参照）
 
 前回: 2026-09-24（巡回更新。0.156.0 の worktree サポートのデフォルト有効化と `friendly` / `pragmatic` personality 設定の非推奨明文化を反映）
 
@@ -392,7 +394,7 @@ default_permissions = "restricted"
 
 0.125.0 以降、permission プロファイルは TUI セッション、ユーザーターン、MCP サンドボックス状態、シェルエスカレーション、app-server API を横断して永続化される（プロセスや接続をまたいで設定が保持される）。
 
-managed ネットワーク制約下の承認は app-server のワイヤ仕様で `item/commandExecution/requestApproval` に `networkApprovalContext` が付き（v2 スキーマは対象 host / protocol を公開。`command` をシェルプレビューとして使わない指針）、**承認プロンプトは宛先（host・protocol・port）単位でグルーピング**され同一宛先の複数リクエストを1プロンプトで解除できる（0.167.0 の並行リクエスト逐次プロンプト化修正の仕様側裏付け。2026-11-09 巡回で反映）。`[permissions.<name>.network]` の managed 制約と execpolicy の `prompt-user` ルール（承認持ち越し不可・毎回人間承認）は GitHub の app-server README に記述があり、次回巡回で README を取得してから本節へ反映予定。
+managed ネットワーク制約下の承認は app-server のワイヤ仕様で `item/commandExecution/requestApproval` に `networkApprovalContext` が付き（v2 スキーマは対象 host / protocol を公開。`command` をシェルプレビューとして使わない指針）、**承認プロンプトは宛先（host・protocol・port）単位でグルーピング**され同一宛先の複数リクエストを1プロンプトで解除できる（0.167.0 の並行リクエスト逐次プロンプト化修正の仕様側裏付け。2026-11-09 巡回で反映）。`[permissions.<name>.network]` の managed 制約と execpolicy のルールについては、**2026-12-19 巡回で公式ドキュメント（`learn.chatgpt.com/docs/agent-configuration/rules`）を取得できたため §5.5 として収載した**（README 待ちの TODO はこれで決着）。
 
 **ツール単位の承認 reviewer（0.172.0+、2026-12-13 巡回で反映）**: connected app ツールごとに承認 reviewer を `config.toml` で設定できる。全ツール一律ではなく、リスクの高いツールだけ人間 reviewer を要求する運用が組める。あわせて **0.174.0 で `codex exec` の承認整合が修正**され、新規チャットで設定済み approvals を尊重し、resume / fork では保存済みポリシーと reviewer を継承する。**人間 reviewer が必須のとき `codex exec` は警告を出し、対話承認が必要なリクエストを拒否する**ため、CI では reviewer 設定を無人実行可能な形にしておくこと。
 
@@ -412,6 +414,75 @@ log_user_prompt = false       # プロンプトのログ記録（デフォルト
 追跡対象イベント: API リクエスト、ツール呼び出し、ユーザープロンプト（リダクト済み）、承認操作
 
 > 公式ドキュメント: [Agent Approvals & Security](https://developers.openai.com/codex/agent-approvals-security) / [Config Advanced](https://developers.openai.com/codex/config-advanced)
+
+### 5.5 `.rules` ファイルと `prefix_rule()`（実行ポリシー。2026-12-19 巡回で新規収載）
+
+> 公式: [Rules](https://learn.chatgpt.com/docs/agent-configuration/rules)。**公式は experimental と明記しており変わりうる**。
+
+**Claude Code の `permissions.allow` / `deny` / `ask` に相当する、Codex 側の「どのコマンドをサンドボックス外で実行してよいか」の宣言的ポリシー**。`sandbox_mode` / `approval_policy`（§5.1 / §5.2）が「全体の方針」を決めるのに対し、`.rules` は**コマンドのプレフィックス単位**で決める。
+
+#### 5.5.1 配置と読み込み
+
+- ファイルは**アクティブな config レイヤの隣の `rules/` フォルダ**に置く（例: `~/.codex/rules/default.rules`）。拡張子は `.rules`
+- Codex は**起動時にアクティブな全 config レイヤの `rules/` を走査**する（Team Config のロケーション、ユーザーレイヤ `~/.codex/rules/` を含む）。**プロジェクトローカルの `<repo>/.codex/rules/` は、そのプロジェクトの `.codex/` レイヤが trusted のときだけ読まれる**
+- 編集後は **Codex の再起動が必要**
+- **TUI で「allow list に追加」を選ぶと、Codex は `~/.codex/rules/default.rules`（ユーザーレイヤ）に書き込む**。つまり**ユーザーの手動許可はユーザーレイヤに溜まる** — リポジトリに配るハーネスのルールとは別レイヤになる
+- **Smart approvals（既定オン）が有効だと、エスカレーション要求のときに Codex が `prefix_rule` を提案してくる**。提案されたプレフィックスは**鵜呑みにせず範囲を確認する**こと（広すぎるプレフィックスを受け入れると以後無確認になる）
+- 管理者は [`requirements.toml`](https://learn.chatgpt.com/docs/enterprise/managed-configuration) から制限的な `prefix_rule` を強制できる
+
+#### 5.5.2 `prefix_rule()` のフィールド
+
+`.rules` の文法は **Starlark**（Python 風だが副作用なしで安全に評価できる言語）。
+
+```python
+prefix_rule(
+    pattern = ["gh", "pr", "view"],      # 必須: マッチさせるコマンドプレフィックス
+    decision = "prompt",                  # allow / prompt / forbidden（既定 allow）
+    justification = "Viewing PRs is allowed with approval",
+    match = ["gh pr view 7888", "gh pr view --repo openai/codex"],
+    not_match = ["gh pr --repo openai/codex view 7888"],  # プレフィックスは完全一致なので非マッチ
+)
+```
+
+| フィールド | 内容 |
+|:--|:--|
+| `pattern`（必須） | 空でないリスト。各要素は**リテラル文字列**（`"pr"`）か、その位置の**候補の union**（`["view", "list"]`）。コマンドは `execvp(3)` が受け取る引数リストとして比較される |
+| `decision` | `allow`（サンドボックス外でプロンプトなし実行）/ `prompt`（毎回確認）/ `forbidden`（確認なしでブロック）。**複数ルールがマッチしたら最も厳しい決定が勝つ**（`forbidden` > `prompt` > `allow`）。既定 `allow` |
+| `justification` | 承認プロンプトや拒否メッセージに表示されうる理由。**`forbidden` のときは代替手段を書く**のが公式の推奨（例: `"Use \`rg\` instead of \`grep\`."`） |
+| `match` / `not_match` | **ルールファイルのロード時に検証されるインラインのユニットテスト**。ハーネスにルールを同梱する場合は、意図しない過剰マッチを防ぐため必ず書く |
+
+#### 5.5.3 シェルラッパーと複合コマンド（ハーネス設計上の最重要点）
+
+`["bash", "-lc", "git add . && rm -rf /"]` のように1つの呼び出しへ複数コマンドを詰められるため、Codex は `bash -lc` / `bash -c` と `zsh` / `sh` の同等形を特別扱いする。
+
+- **分割できる場合**: スクリプトが「プレーンな単語（変数展開・`VAR=...`・`$FOO`・`*` なし）」を「`&&` / `||` / `;` / `|`」でつないだ線形チェーンなら、**tree-sitter でパースして個別コマンドに分割**してからルールを適用し、**最も厳しい結果を採る**。上の例は `git add .` と `rm -rf /` の2コマンドとして評価されるので、**`pattern=["git","add"]` を allow していても `git add . && rm -rf /` は自動許可されない**
+- **分割しない場合**: リダイレクト（`>` `>>` `<`）・コマンド置換（`$(...)`）・環境変数代入（`FOO=bar`）・ワイルドカード（`*` `?`）・制御構文（`if` / `for` 等）を含むと**パースせず、`["bash","-lc","<スクリプト全文>"]` という単一呼び出しとしてルールを適用する**
+
+> **ハーネス観点**: 後者に当たるコマンド（リダイレクトやワイルドカードを含むワンライナー）は、**個別コマンドの allow ルールが一切効かず `bash -lc` 全体として判定される**。つまり「`git` 系は allow 済みだから通る」つもりのスクリプトが、`>` を1つ足した途端にプロンプト行きになる。**ハーネスのスクリプトは、ルールを効かせたいなら単純な線形チェーンに保つ**こと（Claude Code 側で `xargs` 経由が allow ルールの対象外になった件〔[configuration.md](../claude/configuration.md) §2.3〕と同じ性質の落とし穴）。
+
+#### 5.5.4 ルールのテスト
+
+```shell
+codex execpolicy check --pretty \
+  --rules ~/.codex/rules/default.rules \
+  -- gh pr view 7888 --json title,body,comments
+```
+
+最も厳しい決定とマッチしたルール（`justification` 込み）を JSON で出力する。`--rules` は複数指定で合成でき、`--pretty` で整形される。**CI でハーネスのルールを回帰テストできる**ので、`.rules` を配布するハーネスは本コマンドをテストに組み込むとよい。
+
+### 5.6 権限モード（Approve for me / Ask for approval。2026-12-19 巡回で新規収載）
+
+> 公式: [Permission modes](https://learn.chatgpt.com/docs/permission-modes)
+
+ChatGPT デスクトップアプリ / IDE 拡張 / CLI で共通の「ローカル操作（ファイル編集・コマンド実行・インターネット利用）をどう扱うか」のモード。**CLI では `/permissions` で確認・変更する**（デスクトップ / IDE ではコンポーザ下の権限コントロール）。
+
+| モード | 挙動 |
+|:--|:--|
+| **Approve for me** | 対象となる要求を [Auto-review](https://learn.chatgpt.com/docs/sandboxing/auto-review) へ送り、**別の AI レビュアー**がユーザーの指示とワークスペースポリシーに照らしてチェックする。**ChatGPT デスクトップアプリでは、承認設定が未選択でワークスペースポリシーも適用されない場合の既定** |
+| **Ask for approval** | ユーザー自身が各要求をレビューする |
+
+- **サンドボックスと承認は別軸**: サンドボックスが「どのファイル・ネットワークへ届くか」、承認が「いつ止まるか / 自動レビューへ送るか」を決める。**標準のワークスペース設定では両モードとも同じサンドボックスを使う**ため、カスタム権限プロファイル（§5.3）を使っている場合はその file / network ルールを別途確認する
+- **利用可能なモードはアプリのバージョン・実行環境・ローカル設定・組織の要件で変わる**（モードが無効化・非表示になることがあり、managed requirements は **Ask for approval** の方も制限しうる）。**ハーネスが特定モードの存在を前提にしないこと**
 
 ---
 
@@ -556,6 +627,17 @@ dependencies:
       transport: "streamable_http"
       url: "https://developers.openai.com/mcp"
 ```
+
+> **`SKILL.json` との優先関係（2026-12-19 巡回で決着。3回積み残していた TODO）**
+>
+> 「`SKILL.json` と `agents/openai.yaml` のどちらが優先か」を3回の巡回で持ち越していたが、**公式のスキル作成ドキュメント（`learn.chatgpt.com/docs/build-skills.md`、2026-12-19 時点）はスキルのディレクトリ構成として `SKILL.md`（必須）・`scripts/`・`references/`・`assets/`・`agents/openai.yaml`（任意）のみを規定しており、`SKILL.json` に一切言及していない**。
+>
+> `SKILL.json` が現れるのは **app-server リファレンス（クライアント実装者向けの RPC 仕様）だけ**で、そちらは「サーバーは `SKILL.json` があればそこから `interface` と `dependencies` を読む」と述べている（§6.4.4）。したがって:
+>
+> - **ハーネスがスキルを書く側として従うべきは `agents/openai.yaml` のみ**。`SKILL.json` をハーネスの生成物に含める理由はない
+> - `SKILL.json` は app-server のホスト実装が内部的に扱う形式とみなし、**この TODO は以後再掲しない**
+>
+> `allow_implicit_invocation` の既定は **`true`**。`false` にすると**プロンプト内容による暗黙起動はされなくなるが、明示的な `$skill` 呼び出しは引き続き動く**（§6.4 の暗黙マッチングが名前ベースである件とあわせて、「名前が曖昧なスキルは `false` にして明示起動専用にする」という設計が取れる）。
 
 ### 6.6 スキルインストーラー
 
