@@ -670,6 +670,8 @@ v2.1.133 以降、ツール実行コンテキストを持つイベント（`PreT
 > `updatedInput` はツール入力を**丸ごと置換**するため、変更しないフィールドも含めて返す必要がある。**Claude Code は権限ルールの評価と Bash コマンドの[自動バックグラウンド化の可否判定](https://code.claude.com/docs/en/tools-reference#background-commands)を、Claude が送った入力ではなくフックが返した入力に対して行う**（`"defer"` の場合は無視される）。
 >
 > v2.1.300 から、PreToolUse / PermissionRequest フックの `updatedInput` はモデル入力と同様に検証される: 未知のキーは除去され、ツールが拒否する入力はその呼び出しを deny する。
+>
+> **v2.1.352 の修正（2026-12-19 巡回で反映）**: **managed settings の `PreToolUse` フックが `updatedInput` にそのツールが持たないフィールドを返すと、ビルトインツールの呼び出しが拒否される**不具合が修正された（managed 由来のフックでは「未知キーの除去」が効かず deny に倒れていた）。managed settings でフックを配布して入力を書き換えるハーネスは、**返すキーを対象ツールのスキーマに厳密に合わせる**こと（ツール名ごとに返すキーを変える必要がある）。
 
 **auto モードでの `updatedInput`（2026-11-05 巡回で反映）**: auto モードで `permissionDecision` なしに `updatedInput` だけを返すと、分類器サーバーは Claude が書いた入力をレビューしておりフック変更後の入力を見ていないため、Claude Code がその呼び出しを拒否しうる（対話ターミナル / VS Code の Anthropic API 直結セッションでは拒否文言に `a hook changed this call's input after auto mode reviewed it` を含む）。拒否後に Claude が変更済み入力をそのまま再発行するとサーバーがレビューした上でフックが再実行される（この再実行で返した `updatedInput` は破棄される）。この拒否が出ないツールもある: 当該セッションでは settings / プラグイン hooks ファイルの command フックは **Bash / PowerShell / Monitor / Edit / Write / NotebookEdit** の呼び出しを拒否なしに変更できる（同一応答内で先行呼び出しをフックが変更していた場合やサンドボックス外実行要求では拒否されうる）。
 

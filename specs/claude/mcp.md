@@ -1,6 +1,8 @@
 # Claude Code MCP 仕様書
 
-最終更新: 2026-12-18（**MCP イベントの購読を §8.2.1 として新規収載**（v2.1.345+、v2.1.349 で Pro / Max / Ultra のオプトイン beta として告知。`CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1`。**信頼できるサーバーのみ購読する**という公式の警告つき）。サーバーごとの `discoveryCache` キーも収載。以下は 2026-12-16 巡回時の記録。）
+最終更新: 2026-12-19（**Skills over MCP の public beta 表記が外れ、2027-01-21 に Team / Enterprise で既定オンになることが告知された**（§8.15 冒頭の警告ブロックを新設。**オフのままにするにはコネクタ側の「Keep disabled」と managed settings の `disableDirectMcpSkills: true` の両方を 1/21 までに設定する**。`Skill(mcp__<server>__*)` の deny ルールを持たないハーネスは未検査スキルが混ざる）。あわせて **コネクタ由来スキルは v2.1.347 以降が必要**、**Enterprise のカスタムロールには Roles 側で「Skills over MCP」権限が別途必要**、**ZDR / CMEK 組織でのスキャン例外と可否条件の整理変更**を反映。また v2.1.352 で **MCP サーバーのイベント購読が Remote Control / VS Code / Desktop セッションで 30 分で切れなくなった**、**`deny` / `ask` ルールが MCP ツールの個別パラメータを対象にできるようになった**（`mcp__github__create_pull_request(repo:acme*)`。[configuration.md](configuration.md) §2.3）、**`CLAUDE_CODE_ENABLE_XAA` 系の実験的 MCP サインインが削除**（`/mcp` の通常 OAuth へ）、**`/mcp` が `.mcp.json` の承認待ち / 拒否済みサーバーも対処法付きで一覧**するようになった。以下は 2026-12-18 巡回時の記録。）
+
+前回: 2026-12-18（**MCP イベントの購読を §8.2.1 として新規収載**（v2.1.345+、v2.1.349 で Pro / Max / Ultra のオプトイン beta として告知。`CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1`。**信頼できるサーバーのみ購読する**という公式の警告つき）。サーバーごとの `discoveryCache` キーも収載。以下は 2026-12-16 巡回時の記録。）
 
 前回: 2026-12-16（**MCP サーバー由来スキル（Skills over MCP）を §8.15 として本格収載**（従来は §1.1 に1行のみ）。v2.1.347 で**クラウドプロバイダ対応**（Bedrock / Claude Platform on AWS / Google Cloud Agent Platform / Claude Models on Google Cloud / Microsoft Foundry、管理者が `disableDirectMcpSkills: false` を設定）が追加されたのを機に、承認・権限ルール・セキュリティスキャン・利用可否・非対応構成・MCP スキルで無視されるフロントマター・プラグインスキルとの使い分け・トラブルシュートを一括で反映。**`claude -p` / GitHub Actions / Agent SDK は非対応**。MCP タスクはフォーク内・VS Code / Desktop のサブエージェント内・両アプリの Bedrock / Vertex / Foundry に拡大（v2.1.347）。以下は 2026-12-13 巡回時の記録。v2.1.331〜v2.1.346 を反映: **MCP サーバー由来スキル（beta、v2.1.332）**、**`claude mcp add --web`（v2.1.335）**、**`claude mcp get` の秘密値 redact（v2.1.346）**、**バックグラウンド MCP ツール結果 50,000 文字超のファイル退避と `anthropic/maxResultSizeChars`（v2.1.346）**、**MCP 接続共有の既定化相当の変更とフックへの `built_in` フィールド（v2.1.337）**、`allowedMcpServers` が Artifacts サーバーをブロックしなくなった変更（v2.1.337））
 
@@ -575,9 +577,20 @@ MCP サーバー自身がレポートエクスポートやビルドのような�
 - **クライアントシークレットはサーバー追加時にのみ設定可能**（2026-09-13 リファレンス改訂で明文化）: `claude mcp login` や `/mcp` からの認証時は保存済みシークレットが使われ、プロンプトも `MCP_CLIENT_SECRET` の読み取りも行われない。後からシークレットを追加・変更するには `claude mcp remove <name>` してから `--client-secret` と同じ `--scope` で再追加する
 - **エラーメッセージの `${VAR}` 展開抑止（v2.1.268）**: `/mcp`・`claude mcp list`/`get`・ログインエラーが `${VAR}` から解決したシークレットを表示しないようになった。接続失敗メッセージに付くオリジンも、local / project / user / managed スコープでは設定に書かれたままのホスト表記（`${VAR}` 未展開）で表示される
 
-### 8.15 MCP サーバー由来のスキル（Skills over MCP、public beta、v2.1.331+）
+### 8.15 MCP サーバー由来のスキル（Skills over MCP、v2.1.331+。**2026-12-19 巡回で public beta 表記が外れたことを確認**）
 
 **2026-12-16 巡回で本格収載**（それまで §1.1 に1行の言及のみだった）。MCP サーバーがツールと並べて[スキル](https://code.claude.com/docs/en/skills)を配信できる仕組み。claude.ai コネクタ・自分で追加したサーバー・プラグイン提供サーバーのいずれでも動作する。サーバー側は MCP の [Skills extension](https://modelcontextprotocol.io/extensions/skills/overview) を実装する。
+
+> **⚠️ 2027-01-21 に Team / Enterprise で既定オンになる（2026-12-19 巡回で反映。最重要）**
+>
+> `/login` でサインインする **Team / Enterprise メンバーでは、2027-01-21 から MCP スキルが既定オン**になる（HIPAA / zero data retention / 顧客管理暗号鍵のいずれかを持つ組織は既定オフのまま）。**オフのままにしたい組織は 1/21 より前に次の両方**を設定する:
+>
+> - **コネクタ**: Owner が **Organization settings > Connectors** の **Skills over MCP** で **Keep disabled** を選ぶ（このボタンが見えない組織はコネクタスキルの扱いが 1/21 に変わらない）
+> - **その他のサーバー（プラグインサーバー含む）**: 既に使っている managed settings ソースで `disableDirectMcpSkills: true` を設定する。**未設定のままだと、v2.1.347 以降のターミナル / VS Code / ローカル Desktop セッションでこれらのサーバーのスキルがオンになる**
+>
+> さらに、**1/21 以降に組織の「Plugins and skills」設定をオンにすると、Skills over MCP も一緒にオンになりうる**ため、その際は改めてオフを確認する。
+>
+> **ハーネス観点**: 「MCP サーバーはツールだけを提供する」前提で組んだハーネス（ツール名ベースの allow / deny ルールのみ、`Skill()` ルール未整備）は、**1/21 を境に未検査のスキルがスキル一覧に混ざる**。`Skill(mcp__<server>__*)` の deny ルールを先に用意しておくか、managed settings で明示的にオフにすること。
 
 **ハーネス観点の要点**: ファイルを各リポジトリに置かずに組織共通スキルを配れる一方、**サーバーの信頼性がそのままスキルの信頼性になる**（スキルは Claude にコードを実行させ得るうえ、サーバーはいつでもスキルを差し替えられる）。信頼できるサーバーだけを追加すること。
 
@@ -627,12 +640,13 @@ Anthropic がスキャンするのは一部コネクタのみで、スキャン�
   - クラウドセッション: `claude --cloud` / Slack 起動、スケジュールタスク、claude.ai プロジェクトスレッド、セルフホスト環境
   - Desktop のサーバー: クラウドセッション外の claude.ai コネクタ、Desktop 拡張、`claude_desktop_config.json` 由来サーバー
   - 接続: カスタム `ANTHROPIC_BASE_URL`、`apiKeyHelper`、`ANTHROPIC_AUTH_TOKEN`
-  - コンプライアンス設定: HIPAA / zero data retention 等（コネクタでは顧客管理暗号鍵も該当）。API キー / Console / long-lived token では、顧客管理暗号鍵または product feedback 無効もオフ条件
+  - コンプライアンス設定（**2026-12-19 巡回で整理が変わったため訂正**）: **HIPAA 有効の組織**と、**zero data retention 組織のクラウドセッション**はオフ。**顧客管理暗号鍵（CMEK）等の一部組織では、コネクタスキルが Desktop アプリ / クラウドセッションで非対応**（ターミナル等では動く）。API キー / Console / long-lived token では、**zero data retention または CMEK でオフ**になり、加えて product feedback 無効もオフ条件
+  - **スキャンの例外（2026-12-19 巡回で追加）**: zero data retention / CMEK を含む一部の組織では、Owner が **Skills over MCP** をオンにすると**コネクタスキルはスキャンを経ずにロードされる**（通常は一部コネクタについてスキャン完了までロードされず、スキャン不合格はブロックされる）
 - 対応サーフェス: VS Code 拡張、Desktop で起動したローカルセッション、ターミナル（JetBrains IDE 内を含む）、claude.ai/code / Desktop / モバイルから起動したクラウドセッション
 
 #### 8.15.5 組織での有効化
 
-- **コネクタ**: Owner が **Organization settings > Connectors** の **Skills over MCP** を有効化（組織の **Plugins and skills** 設定もオンである必要）
+- **コネクタ**: Owner が **Organization settings > Connectors** の **Skills over MCP** を有効化（組織の **Plugins and skills** 設定もオンである必要）。**コネクタ由来のスキルには Claude Code v2.1.347 以降が必要**（それ以前のバージョンではコネクタがツールだけを表示しスキルが出ない。2026-12-19 巡回で反映）。**Enterprise でカスタムロールを使っている場合は、Organization settings > Roles で該当ロールにも「Skills over MCP」権限を付与する**（これを忘れるとロール所属メンバーだけスキルが出ない）
 - **その他のサーバー（プラグインサーバー含む）**: managed settings の [`disableDirectMcpSkills`](https://code.claude.com/docs/en/settings-reference#disabledirectmcpskills) を、使用している**最上位の admin ソース**で `false` にする。クラウドセッション向けにはサーバー管理設定に置く。HKCU レジストリの `false` は無視される
 - **クラウドプロバイダ（v2.1.347+、2026-12-16 巡回で反映）**: 対応は **Amazon Bedrock / Claude Platform on AWS / Google Cloud Agent Platform / Claude Models on Google Cloud（Anthropic managed）/ Microsoft Foundry**。クラウドプロバイダセッションに届く最上位 admin ソースで `disableDirectMcpSkills: false` を設定する（Team / Enterprise 向けに既に `false` ならクラウドプロバイダでも有効になる）。注意点:
   - **エンドポイント**: Claude apps gateway 経由、または `ANTHROPIC_BEDROCK_BASE_URL` 等がプロキシ / LLM gateway を指す場合は**スキルはオフのまま**

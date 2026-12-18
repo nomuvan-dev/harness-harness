@@ -1,6 +1,8 @@
 # Claude Code → Codex CLI 変換ルール
 
-最終更新: 2026-03-24
+最終更新: 2026-12-19（巡回更新。**§3 の権限対応表を訂正**: Codex の `.rules` / `prefix_rule()` により `permissions.allow` / `deny` / `ask` が対応付くようになった。従来「`permissions.deny` は対応なし。AGENTS.md に書け」としていたのは誤り）
+
+前回: 2026-03-24
 
 本ドキュメントは Claude Code の各機能が Codex CLI でどのように対応するかを定義する。対応なしの場合は代替策を記載する。
 
@@ -63,9 +65,9 @@ model_reasoning_effort = "high"
 
 | Claude Code | Codex CLI | 備考 |
 |:--|:--|:--|
-| `permissions.allow` | `approval_policy` + 個別設定 | Claude は細粒度（ツール単位）、Codex はポリシーベース |
-| `permissions.deny` | **対応なし（ポリシーで制御）** | Codex は `approval_policy` で全体制御 |
-| `permissions.ask` | `approval_policy = "on-request"` | デフォルトの承認モードで近い動作 |
+| `permissions.allow` | `approval_policy` ＋ **`.rules` の `prefix_rule(decision="allow")`** | **2026-12-19 訂正**: Codex もコマンドプレフィックス単位の許可を宣言できる（`~/.codex/rules/default.rules` 等。[specs/codex/configuration.md](../specs/codex/configuration.md) §5.5）。粒度は「ツール単位」vs「コマンドプレフィックス単位」で異なる |
+| `permissions.deny` | **`prefix_rule(decision="forbidden")`** | **2026-12-19 訂正（従来「対応なし」としていた）**: `forbidden` は確認なしでブロックし、複数ルールが当たると最も厳しい決定が勝つ（`forbidden` > `prompt` > `allow`）。`justification` に代替コマンドを書くのが公式推奨 |
+| `permissions.ask` | `approval_policy = "on-request"` ／ **`prefix_rule(decision="prompt")`** | 全体方針は `approval_policy`、コマンド単位は `prompt` ルールで表現する |
 | `permissions.defaultMode` | `approval_policy` | 直接対応 |
 | `bypassPermissions` モード | `--yolo` フラグ | 両方とも非推奨の全バイパス |
 | サンドボックス設定 (`sandbox.*`) | `sandbox_mode` | Claude は詳細設定、Codex は3段階モード |
@@ -75,9 +77,9 @@ model_reasoning_effort = "high"
 | Claude Code | Codex CLI | 説明 |
 |:--|:--|:--|
 | `permissions.allow: ["Bash(*)"]` | `approval_policy = "never"` | 全コマンド許可（危険） |
-| `permissions.allow: ["Bash(npm test)"]` | `/permissions` で個別設定 | Codex も個別コマンド許可が可能 |
+| `permissions.allow: ["Bash(npm test)"]` | `prefix_rule(pattern = ["npm", "test"], decision = "allow")` | **2026-12-19 更新**: `.rules` ファイル（Starlark）で宣言する。`match` / `not_match` にインラインのユニットテストを書け、`codex execpolicy check` で CI 検証できる |
 | デフォルト（確認あり） | `approval_policy = "on-request"` | 標準的な動作 |
-| `permissions.deny: ["Bash(rm *)"]` | **対応なし** | 代替: AGENTS.md に「`rm` コマンドを使用しないこと」と記述 |
+| `permissions.deny: ["Bash(rm *)"]` | `prefix_rule(pattern = ["rm"], decision = "forbidden", justification = "...")` | **2026-12-19 訂正（従来「対応なし。AGENTS.md に書け」としていたが誤り）**。ただし**両プラットフォーム共通の落とし穴**として、`rm` を含む複合コマンドが**リダイレクト・コマンド置換・変数代入・ワイルドカード・制御構文を含むと Codex は分割評価せず `bash -lc` 全体として判定する**ため、個別ルールが効かない（Claude 側で `xargs` 経由が allow ルールの対象外になった件と同性質）。**ハーネスのスクリプトは単純な線形チェーンに保つこと** |
 
 ### 3.2 サンドボックスモード対応表
 
