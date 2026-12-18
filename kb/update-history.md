@@ -1,5 +1,34 @@
 # harness-harness 更新履歴
 
+## 2026-12-19 — 巡回の自己評価と patrol-docs スキルへの反映
+
+`logs/evaluations/2026-12-19-patrol-docs-feedback.md` に自己評価を記録し、`.claude/skills/patrol-docs/SKILL.md` に反映した。
+
+### 今回の最大の学び: 反省をソースに紐づけて書くと、同じ穴を別のソースに残す
+
+前回の反省を受けて入れた `llms.txt` 突合手順は、**`code.claude.com/docs/llms.txt` を名指しした bash スニペット**として書かれていた。そのため**Codex 側には同じ穴がそのまま残り**、`learn.chatgpt.com/llms.txt` の 210 ページ中5本しか追跡していなかった。結果として **Codex の権限ルール機構（`.rules` / `prefix_rule()`）が specs に存在せず、`mapping/` には「`permissions.deny` は Codex に対応なし。AGENTS.md に書け」という誤った変換ルールが載っていた**。
+
+→ Phase 1 を「**巡回対象の全ドキュメントソースについて、その索引と `url-metadata.json` を突合する**」という一般形に書き換え、**索引を持つソースの一覧表**をスキルに置いた。
+
+### 構造で担保した反省2: 未突合ページが `unchanged` で素通りする
+
+巡回対象を広げた回は追加ページの大半を specs と突合しないまま本文キャッシュに保存するため、**次回それらは `unchanged` 判定で Phase 2 から外れ、「一度も読んでいないのに永久に読まれないページ」になる**。前回（28 ページ）と今回（74 ページ）で2回続けて起きかけ、**散文の TODO は2回とも機能しなかった**。
+
+→ `url-metadata.json` に **`reconciled: true|false`** を導入し、**Phase 2 の対象を「`changed` または `reconciled == false`」**とした。TODO の文章ではなくデータ構造で担保する。今回の時点で `reconciled: false` は 89 件。
+
+### その他の反映
+
+- **「changelog 先行」と注記したキーは次回に本文収載を確認する手順**（v2.1.352 で4件まとめて発生。過去に `onFailure` / `autoCompactWindow` で注記が残り続けた）
+- カバレッジ確認は `grep -rc` ではなく **`grep -rl`** を使う（`path:0` が並んで非ゼロが埋もれる）
+
+### 更新ファイル
+
+- `logs/evaluations/2026-12-19-patrol-docs-feedback.md` — 新規
+- `.claude/skills/patrol-docs/SKILL.md` — 上記4点を反映
+- `kb/update-history.md` — 本エントリ
+
+---
+
 ## 2026-12-19 — 公式ドキュメント巡回
 
 ### 巡回の前提
