@@ -30,11 +30,25 @@ Claude Code・Codex CLIの公式ドキュメントとスキルエコシステム
 
    > **`llms.txt` との突合を毎回やる（2026-12-18 巡回の最大の反省。必須手順）**: 「`llms.txt` から一覧を取得」と書いてあっても、実際には**前回キャッシュの URL セットをそのまま再取得していただけ**で一覧との突合をしておらず、**230 ページ中 74 件しか巡回対象になっていなかった**。未追跡だったのは `permissions.md` / `permission-modes.md` / `ship-command.md` / `approvals*.md` / `pr-steward.md` / `worktrees.md` / `sessions.md` / `headless.md` / `statusline.md` / `sandbox-*.md` / `plugins/*.md` / `claude-directory.md` / `hooks-guide.md` といった**ハーネス設計の中核ページ**である。**積み残し TODO が3回消化されなかった根因もこれ**（ページが巡回対象に入っていないので、TODO を読んで思い出すしかなかった）。前回追記した「発見した URL を追加する」は受動的な規則にすぎず、網羅性は担保しない。**Phase 1 の最初に必ず機械的に突合し、未追跡ページを列挙して、ハーネス設計に効くものを対象に加えること。**
 
+> **突合は「索引を持つ全ソース」に対して行う（2026-12-19 巡回の最大の反省）**: 前回この手順を入れたとき、**`code.claude.com/docs/llms.txt` を名指しした形で書いてしまった**ため、**Codex 側には同じ穴がそのまま残った**。`learn.chatgpt.com/llms.txt` が列挙する 210 ページのうち追跡は5本だけで、**`config-file/config-reference.md`（157KB、Codex 設定の一次情報）/ `agent-configuration/rules.md` / `permissions.md` / `sandboxing.md` / `reference/commands.md` が丸ごと未追跡**だった。結果、**Codex の権限ルール機構（`.rules` / `prefix_rule()`）という設計の中心が specs に無く、`mapping/` には「`permissions.deny` は Codex に対応なし」という誤った変換ルールが載っていた**。**反省を特定のソースに紐づけて書くと、同じ穴を別のソースに残す。** 下表のソースすべてについて毎回突合すること。
+
+| ソース | 索引 URL | 備考 |
+|:--|:--|:--|
+| Claude Code | `https://code.claude.com/docs/llms.txt` | `https://code.claude.com/docs/en/*.md` を抽出（約 230 ページ） |
+| Codex / ChatGPT | `https://learn.chatgpt.com/llms.txt` | `https://learn.chatgpt.com/docs/*` を抽出し `.md` を付けて取得（約 210 ページ） |
+
 ```bash
-# llms.txt の .md URL と url-metadata.json の URL を突合し、未追跡を列挙する
-grep -oE 'https://code\.claude\.com/docs/en/[a-z0-9/-]+\.md' "$W/pages/code.claude.com_docs_llms.txt" | sort -u > "$W/llms_urls.txt"
+# ① Claude Code
+curl -sL https://code.claude.com/docs/llms.txt -o "$W/pages/code.claude.com_docs_llms.txt"
+grep -oE 'https://code\.claude\.com/docs/en/[a-zA-Z0-9/_-]+\.md' "$W/pages/code.claude.com_docs_llms.txt" | sort -u > "$W/index_urls.txt"
+
+# ② Codex / ChatGPT（.md を付けて取得する）
+curl -sL https://learn.chatgpt.com/llms.txt -o "$W/pages/learn.chatgpt.com_llms.txt"
+grep -oE 'https://learn\.chatgpt\.com/docs/[a-z0-9/-]+' "$W/pages/learn.chatgpt.com_llms.txt" | sort -u | sed 's|$|.md|' >> "$W/index_urls.txt"
+
+sort -u "$W/index_urls.txt" -o "$W/index_urls.txt"
 python3 -c "import json;print('\n'.join(json.load(open('.patrol-cache/url-metadata.json'))['urls']))" | sort -u > "$W/tracked.txt"
-comm -23 "$W/llms_urls.txt" "$W/tracked.txt"   # ← 未追跡ページ
+comm -23 "$W/index_urls.txt" "$W/tracked.txt"   # ← 未追跡ページ
 ```
 
 2. **キャッシュとの比較**: 各URLのページ内容を取得し、前回キャッシュのMD5ハッシュと比較
@@ -88,10 +102,22 @@ xargs -P 10 -I{} "$W/fetch.sh" "$W" {} < "$W/urls.txt"
 
 7. **巡回中に発見した URL は `url-metadata.json` に追加して次回の巡回対象にする**（2026-12-17 巡回で追加）。リダイレクト追跡や llms.txt の突合で新しい取得経路を見つけても、メタデータに登録しなければ次回に継承されず、同じ発見をやり直すことになる。
 
+8. **未突合ページは `reconciled: false` で持ち越す（2026-12-19 巡回で導入。散文の TODO では2回続けて機能しなかったため、データ構造で担保する）**: 巡回対象を広げた回は、**追加したページの大半を specs と突合しないまま本文キャッシュに保存する**ことになる。このままだと次回それらは `unchanged` と判定されて **Phase 2 の対象から外れ、「一度も読んでいないのに永久に読まれないページ」になる**（2026-12-18 巡回で追加した 28 ページ、2026-12-19 巡回で追加した 74 ページの両方でこれが起きかけた）。
+
+   `url-metadata.json` の各エントリに **`reconciled: true|false`** を持たせ、**Phase 2 の対象は「`status == changed` または `reconciled == false`」**とする。specs との突合を終えたページだけ `reconciled: true` に更新する。TODO の文章に頼らないこと。
+
+```python
+# Phase 2 の対象を決める
+targets = [u for u, m in meta['urls'].items()
+           if m.get('status') == 'changed' or not m.get('reconciled', False)]
+```
+
+9. **「changelog 先行」と注記したキーは次回に本文収載を確認する（2026-12-19 巡回で導入）**: 公式ドキュメント本文に未収載のまま changelog だけで告知されるキーが、1リリースで4件まとめて出ることがある（v2.1.352 の `pluginRedirects` / `sandbox.network.allowLocalPorts` / `OTEL_LOG_TOOL_NAMES` / MCP ツールのパラメータ指定ルール）。注記して収載するのは正しいが、**本文が追いついたときに注記を外す仕組みがなく、過去に `onFailure` / `autoCompactWindow` で注記が残り続けた**。**changelog 先行として収載したキーは `kb/update-history.md` の TODO に列挙し、次回 `grep -rl` で本文入りを確認して注記を外すこと。**
+
 キャッシュファイル:
 ```
 .patrol-cache/
-├── url-metadata.json   ← URL, content_hash, checked_at, status, notes
+├── url-metadata.json   ← URL, content_hash, checked_at, status, reconciled, notes
 └── md/                 ← 取得した `.md` 本文（次回の diff 基準。毎回上書き保存する）
 ```
 
@@ -99,7 +125,9 @@ xargs -P 10 -I{} "$W/fetch.sh" "$W" {} < "$W/urls.txt"
 
 ### Phase 2: 仕様書更新
 
-変更が検出されたURLの内容を読み取り、対応するspecs/ファイルと比較して更新判断する。
+**`status == changed` のURL、および `reconciled == false`（まだ一度も specs と突合していない）URL** の内容を読み取り、対応するspecs/ファイルと比較して更新判断する。突合が済んだら `reconciled: true` に更新する。
+
+> **カバレッジ確認は `grep -rl`（ヒットしたファイル名のみ）を使う**。`grep -rc` はファイルごとに `path:0` を並べるため、非ゼロが埋もれて読み違えやすい（2026-12-19 巡回の反省4）。
 
 **AIエージェントとして柔軟に判断する。スクリプト的な固定処理ではない。**
 
