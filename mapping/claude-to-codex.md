@@ -81,6 +81,20 @@ model_reasoning_effort = "high"
 | デフォルト（確認あり） | `approval_policy = "on-request"` | 標準的な動作 |
 | `permissions.deny: ["Bash(rm *)"]` | `prefix_rule(pattern = ["rm"], decision = "forbidden", justification = "...")` | **2026-12-19 訂正（従来「対応なし。AGENTS.md に書け」としていたが誤り）**。ただし**両プラットフォーム共通の落とし穴**として、`rm` を含む複合コマンドが**リダイレクト・コマンド置換・変数代入・ワイルドカード・制御構文を含むと Codex は分割評価せず `bash -lc` 全体として判定する**ため、個別ルールが効かない（Claude 側で `xargs` 経由が allow ルールの対象外になった件と同性質）。**ハーネスのスクリプトは単純な線形チェーンに保つこと** |
 
+### 3.1.1 auto モード ↔ 自動レビュー（`auto_review` / `approvals_reviewer`）（2026-12-20 巡回で新規収載）
+
+**Claude Code の auto モード（サーバー側分類器）に、Codex 側は `approvals_reviewer = "auto_review"` が対応する。**従来この対応は mapping に無かった。
+
+| Claude Code | Codex CLI | 備考 |
+|:--|:--|:--|
+| auto モード（`defaultMode: "auto"`） | **`approvals_reviewer = "auto_review"`** | 「対象リクエストを人ではなく自動レビュアーが審査する」という同じ役割。**CLI の既定は `user`、デスクトップの既定は `auto_review`** という差に注意。**このキーはサンドボックスを変えない**（Claude の auto モードも同様） |
+| （分類器のポリシーは Anthropic 側。ユーザーは変更不可） | **`auto_review.policy` / `guardian_policy_config`（Markdown テキスト）** | **Codex 固有の強み**。自動レビューの判断基準そのものを Markdown で差し替えられる。`guardian_policy_config`（管理）がローカルの `auto_review.policy` に優先。空値は無視 |
+| `autoMode.soft_deny` / `hard_deny` | `prefix_rule(decision="prompt" / "forbidden")` ＋ `auto_review.ignore_rules` | **`ignore_rules` は指定モデルについて `allow` プレフィックスルールを無視させる**（deny とネットワークルールは効き続ける）。完全モデル slug（プロバイダ名前空間込み）の一致が必要 |
+| （auto モードを必須化する設定はない） | **`auto_review.required_on_models`** | **管理側が「このモデルでは自動レビュー必須」を強制できる**。slug はプロバイダ名前空間を**省く**（`ignore_rules` と規則が逆なので注意）。複数の要件ソースのリストは合成される |
+| （なし） | `allowed_approvals_reviewers` | 管理側が `approvals_reviewer` に許す値を制限 |
+
+> **ハーネス設計上の含意**: 無人運用を Codex で組む場合、**Claude のように「分類器に任せる」だけでなく「分類器に何を基準に判断させるか」をハーネスが書ける**。一方で 2027-02-16 以降の Claude 側 auto モード変更（サーバーチェック必須化）に相当する動きは Codex 側には今のところ告知がない。
+
 ### 3.2 サンドボックスモード対応表
 
 | Claude Code | Codex CLI |
@@ -128,7 +142,7 @@ model_reasoning_effort = "high"
 | `/init` | `/init` | Claude は CLAUDE.md 生成、Codex は AGENTS.md 生成 |
 | `/plan` | `/plan` | 同等 |
 | `/export` | **対応なし** | 代替: `codex exec --output-last-message` で最終出力を保存 |
-| `/memory` | **対応なし** | Codex にオートメモリ機能なし |
+| `/memory` | **`/memories`** | **2026-12-20 巡回で訂正**。現在のチャットについて「既存メモリを使うか」「このチャットを将来のメモリ生成に使うか」を制御（§9 参照） |
 | `/effort` | **対応なし** | 代替: `config.toml` の `model_reasoning_effort` で設定 |
 | `/cost` | `/status` | Codex の `/status` にトークン使用量が含まれる |
 | `/context` | `/status` | 同上 |
@@ -286,7 +300,7 @@ args = ["-y", "@playwright/mcp@latest"]
 | ビルトインサブエージェント（Explore, Plan, Bash等） | **対応なし（実験的）** | `[features] multi_agent = true` で実験的サポート |
 | カスタムサブエージェント (`.claude/agents/`) | **対応なし** | 代替: AGENTS.md に役割別の指示セクションを記述 |
 | サブエージェントのモデル指定 | **対応なし** | Codex はセッション全体で単一モデル |
-| サブエージェントの永続メモリ | **対応なし** | Codex にメモリシステムなし |
+| サブエージェントの永続メモリ | **対応なし** | Codex のメモリはスレッド単位で、サブエージェントごとの独立メモリはない（**メモリ機構自体は存在する**。§9 参照。2026-12-20 巡回で備考を訂正） |
 | `background: true` バックグラウンド実行 | `/ps` で確認可能な実験的機能 | Codex もバックグラウンドターミナルを実験的にサポート |
 | ワークツリー隔離 (`isolation: worktree`) | **実験的サポートあり（CLI 0.154.0〜）** | Codex 0.154.0 で新規／フォークセッション用の隔離チェックアウトを作れる実験的 worktree サポートが入った。ただし実験的扱いのため、当面の既定は従来どおり別ディレクトリで `codex exec --cd <worktree>` を実行する運用。検証後に採否を判断する |
 
@@ -294,16 +308,35 @@ args = ["-y", "@playwright/mcp@latest"]
 
 ## 9. メモリシステム
 
+> **【2026-12-20 巡回で全面訂正】従来この節は「Codex にメモリシステムなし」としていたが、これは誤り。**
+> Codex には **`[features] memories = true` で有効化するローカルメモリ機構**があり、公式ドキュメント `customization/memories` と `config-file/config-reference` の `memories.*`（14 キー）が一次情報。
+> 前回巡回の `permissions.deny` → 「対応なし」の誤りと**同じ原因**（一次情報と突合せずに「知らない＝対応なし」と書いた）。
+
 | Claude Code | Codex CLI | 備考 |
 |:--|:--|:--|
-| オートメモリ | **対応なし** | Codex にセッション間学習機能なし |
-| `MEMORY.md` | **対応なし** | 代替: AGENTS.md にプロジェクト知識を手動記述 |
-| `/memory` コマンド | **対応なし** | - |
-| サブエージェントメモリ | **対応なし** | - |
+| オートメモリ | **`[features] memories = true`（既定オフ）** | **Codex にもセッション間学習がある**。有効化すると、Codex は**適格な過去チャットから有用なコンテキストをローカルメモリファイルに変換**する。アクティブ / 短命なセッションはスキップし、**生成されたメモリフィールドからシークレットを秘匿**し、チャット終了直後ではなく**バックグラウンドで更新**する（進行中の作業を要約しないよう十分アイドルになるまで待つ）。**Codex のレート制限残量が閾値を下回るとバックグラウンドパスをスキップ**する点は Claude 側にない挙動 |
+| `MEMORY.md`（＋インデックス） | **`$CODEX_HOME/memories_v2/`（新規ホーム既定）/ `$CODEX_HOME/memories/`（v1）** | **ファイル構造は非互換**。Claude 側は「1ファイル1事実＋`MEMORY.md` インデックス」で**人が読み書きする前提**なのに対し、**Codex 側は「生成された状態（generated state）」であり公式が「手で編集することを主たる制御面にするな」と明記**している。トラブルシュート時や Codex ホームを共有する前の点検には読んでよい。移行期は新規プロファイルでも `memories/` から読み `memories_v2/` の両方に書くことがある |
+| `/memory` コマンド | **`/memories`** | ChatGPT デスクトップアプリと Codex TUI で**現在のチャットのメモリ挙動を制御**（既存メモリを使うか / このチャットを将来のメモリ生成に使うか）。**チャット単位の選択はグローバル設定を変えない** |
+| （設定による無効化） | `memories.use_memories = false` / `memories.generate_memories = false` | 前者は**既存メモリの注入を止める**、後者は**新規スレッドをメモリ生成の入力にしない**。両者は独立 |
+| （MCP 利用時の除外） | **`memories.disable_on_external_context = true`** | **Claude 側に相当機能なし**。MCP ツール呼び出し・Web 検索・ツール検索を使ったスレッドをメモリ生成から除外する。**MCP 多用ハーネスでのメモリ汚染対策として Codex 固有の強み** |
+| サブエージェントメモリ（`memory` フロントマター） | **対応なし** | Codex のメモリはスレッド単位であり、サブエージェントごとの独立メモリという概念はない |
 
-### 9.1 メモリの代替策
+詳細キー（`memories.version` / `dual_write` / `consolidation_model` 等）は [specs/codex/configuration.md §1.4.5](../specs/codex/configuration.md) を参照。
 
-Codex にはオートメモリがないため、以下のアプローチで代替する:
+### 9.1 メモリ運用の設計差
+
+**「メモリがあるか」ではなく「メモリを何として扱うか」が違う**。
+
+| 観点 | Claude Code | Codex CLI |
+|:--|:--|:--|
+| 既定 | **オン**（`MEMORY.md` 自動生成） | **オフ**（`[features] memories = true` が必要） |
+| 人による編集 | **前提**（1ファイル1事実、`MEMORY.md` に索引行） | **非推奨**（generated state 扱い） |
+| 指示としての強さ | **v2.1.348 以降「厳守すべき指示としては提示されない」**（厳格なルールは `CLAUDE.md` へ） | ドキュメント上そもそも「指示」ではなく「過去の文脈の持ち越し」 |
+| 除外制御 | チャット単位の制御は限定的 | `/memories` でチャット単位、`disable_on_external_context` で外部コンテキスト単位 |
+
+**両者に共通する設計上の結論**: **運用ルール・行動規則をメモリに書かせる設計は、どちらのプラットフォームでも成立しない**。Claude なら `CLAUDE.md` / `rules`、Codex なら `AGENTS.md` / `developer_instructions` に置くこと。
+
+メモリを使わない場合の代替策:
 
 1. `AGENTS.md` にプロジェクト固有の知識・慣習を詳細に記述
 2. セッション履歴の `resume` 機能でコンテキストを引き継ぐ
@@ -319,7 +352,7 @@ Codex にはオートメモリがないため、以下のアプローチで代�
 | `ANTHROPIC_MODEL` | `--model` フラグ or `config.toml` | Codex は環境変数でのモデル指定なし |
 | `ANTHROPIC_DEFAULT_MODEL` | `config.toml` の `model` | Claude 側は「ユーザーの `/model` 選択を上書きしない既定値」（v2.1.236）。Codex には同等の階層がなく `config.toml` の `model` が最も近い（`--model` フラグで都度上書き） |
 | `CLAUDE_CODE_USE_BEDROCK` | `model_provider` 設定 | Codex は `model_provider` で統一管理 |
-| `CLAUDE_CODE_DISABLE_AUTO_MEMORY` | **対応なし** | Codex にメモリなし |
+| `CLAUDE_CODE_DISABLE_AUTO_MEMORY` | **`memories.use_memories = false` / `memories.generate_memories = false`（config.toml）** | **2026-12-20 巡回で訂正**（従来「Codex にメモリなし」としていたのは誤り）。環境変数ではなく TOML 設定。注入の停止と生成の停止が別キーに分かれている分、Codex 側のほうが粒度が細かい |
 | `MCP_TIMEOUT` | `startup_timeout_sec` / `tool_timeout_sec` | Codex は TOML 設定で個別制御 |
 | `MAX_MCP_OUTPUT_TOKENS` | **対応なし** | Codex に相当設定なし |
 

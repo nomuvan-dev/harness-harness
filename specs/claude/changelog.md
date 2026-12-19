@@ -3,7 +3,9 @@
 公式changelogを端的にまとめたもの。マイナーバグ修正は省略。
 公式: https://code.claude.com/docs/en/changelog
 
-最終更新: 2026-12-19（**v2.1.352**（2026-12-17）を反映。改善6件・バグ修正73件の大型リリース。ハーネス観点の目玉は **(1) `deny` / `ask` ルールが MCP ツールの個別パラメータを対象にできるようになった**（`mcp__github__create_pull_request(repo:acme*)`。※ドキュメント未収載の changelog 先行）、**(2) サブエージェントからメッセージが届くと1分以上動いているコマンドがバックグラウンドへ移り、`PostToolUse` フックが「出力なしの成功」を受け取る**（Bedrock / Vertex / Foundry またはテレメトリオフ時。v2.1.349 の `sleep` の件と同根で、**コマンド出力をフックで検査する設計は引き続き不成立**）、**(3) `/code-review` が `claude -p` / VS Code でも Opus 5.5 / Fable の max 未満 effort で軽微な finding を隠すようになった**（`--include-nits` / `--include-pre-existing`。CI の件数閾値に影響）、**(4) `/code-review --stack` 追加**（積み上げブランチをまとめてレビューし finding をブランチ別に投稿）、**(5)（破壊的）セルフホストランナーで workspace trust 有効時の `EnterWorktree` がサブモジュール / セッション開始時以外のリポジトリを拒否**、**(6) managed settings の `PreToolUse` フックが `updatedInput` にツール未定義のフィールドを返すとビルトインツールが拒否される問題を修正**、**(7) `pluginRedirects`（managed）/ `sandbox.network.allowLocalPorts`（macOS）/ `OTEL_LOG_TOOL_NAMES` 追加**、**(8) `CLAUDE_CODE_ENABLE_XAA` 系の実験的 MCP サインインを削除**、**(9) `CLAUDE_CONFIG_DIR` が `~` 始まりだと展開されずプロジェクトごとに別 config になる旨の起動時警告**、**(10) worktree 削除が内部マウントのファイルを消す / `claude purge` が似たパスの別プロジェクトを消す重大バグを修正**。あわせて **MCP スキルが public beta を脱し、2027-01-21 に Team / Enterprise で既定オンになる**（[mcp.md](mcp.md) 参照）、**Claude Ship Admin 権限による Code Review / PR Steward / Claude Approvals の管理委譲**も収載。以下は 2026-12-18 巡回時の記録。）
+最終更新: 2026-12-20（**v2.1.353**（2026-12-18）を反映。改善8件・バグ修正90件の大型リリース。ハーネス観点の目玉は **(1) advisor ツールが非推奨化し2027年1月に停止**（サブスク / Console は 2027-01-05、Claude Platform on AWS / GCP は 2027-01-20。延命は `CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1`。**公式推奨は「`/model` で単一の強いモデルを選ぶ」**）、**(2) `disableAllHooks` / `disableSkillShellExecution` / `"skipWebFetchPreflight": false` が user settings > project `.claude/settings.json` に逆転**（`settings.local.json` には負ける。**配布ハーネスがプロジェクト側で緩められなくなる**）、**(3) `mcp_tool` フックがサーバー接続喪失時に守っているアクションをブロックしうる**（通したいなら `"onFailure": "continue"` を明示）、**(4) `SubagentStop` が `SubagentHandback` 経由のサブエージェントもブロック可能になり `last_assistant_message` にレポート本文が入るようになった**（v2.1.352 以前の挙動から反転。specs の回避策記述を訂正）、**(5) auto モードが Claude に `permissions.deny` / `autoMode.soft_deny` / `autoMode.hard_deny` のブロックルールを見せるようになった**（全プロバイダ。ルールに当たる頻度が下がる）、**(6) フォルダ信頼ダイアログがルール / フック / 設定ファイル一覧の表示をやめ、フォルダ名＋警告1つに簡素化**（あわせて `permissions` 本文に「信頼したフォルダのファイルはフックや `apiKeyHelper` 経由でコマンドを実行できる。自分が書いていないリポジトリは `.claude/` と `.mcp.json` を全部読んでから信頼せよ」という警告が追加）、**(7) MCP サーバー由来スキルが GA**（Desktop の段階ロールアウト但し書きも削除）、**(8) `skipAutoPermissionPrompt` が無効化**（キーは受理されるが何もしない）、**(9) Code Review がコンパイラ / 型チェッカの捕まえるエラーを探さなくなった**（実行時に出るバグに集中。**型エラー検出を `/code-review` に期待する設計は不成立**）、**(10) mods に `BesidePrompt` render site を収載**（v2.1.331+。プロンプト横の常駐ステータス。要フルスクリーン）、**(11) `find` の `-prune` ＋ `-delete` 併用が拒否**、**(12) 2027-02-16 の auto モード大変更が予告**（`CLAUDE_CODE_AUTO_MODE_SERVER=0` がクラウド外で無視される / プランモードで権限プロンプトに切り替わる条件 / **シークレットを足すフックはアクションを走らせられなくなりうる** / サブエージェントのスキーマは 4,096 文字以内）。あわせて **v2.1.352 で「設定ファイルに MCP ツールのパラメータ指定 deny ルールが書ける」と記録したのは誤りだったことを訂正**（`--disallowedTools` フラグ専用で、設定ファイルの括弧付き `mcp__` ルールは読み飛ばされる）。以下は 2026-12-19 巡回時の記録。）
+
+前回: 2026-12-19（**v2.1.352**（2026-12-17）を反映。改善6件・バグ修正73件の大型リリース。ハーネス観点の目玉は **(1) ~~`deny` / `ask` ルールが MCP ツールの個別パラメータを対象にできるようになった~~**（`mcp__github__create_pull_request(repo:acme*)`。**→ 2026-12-20 巡回で訂正: これは `--disallowedTools` フラグ専用で設定ファイルには書けない。設定ファイルの括弧付き `mcp__` ルールは読み飛ばされる**）、**(2) サブエージェントからメッセージが届くと1分以上動いているコマンドがバックグラウンドへ移り、`PostToolUse` フックが「出力なしの成功」を受け取る**（Bedrock / Vertex / Foundry またはテレメトリオフ時。v2.1.349 の `sleep` の件と同根で、**コマンド出力をフックで検査する設計は引き続き不成立**）、**(3) `/code-review` が `claude -p` / VS Code でも Opus 5.5 / Fable の max 未満 effort で軽微な finding を隠すようになった**（`--include-nits` / `--include-pre-existing`。CI の件数閾値に影響）、**(4) `/code-review --stack` 追加**（積み上げブランチをまとめてレビューし finding をブランチ別に投稿）、**(5)（破壊的）セルフホストランナーで workspace trust 有効時の `EnterWorktree` がサブモジュール / セッション開始時以外のリポジトリを拒否**、**(6) managed settings の `PreToolUse` フックが `updatedInput` にツール未定義のフィールドを返すとビルトインツールが拒否される問題を修正**、**(7) `pluginRedirects`（managed）/ `sandbox.network.allowLocalPorts`（macOS）/ `OTEL_LOG_TOOL_NAMES` 追加**、**(8) `CLAUDE_CODE_ENABLE_XAA` 系の実験的 MCP サインインを削除**、**(9) `CLAUDE_CONFIG_DIR` が `~` 始まりだと展開されずプロジェクトごとに別 config になる旨の起動時警告**、**(10) worktree 削除が内部マウントのファイルを消す / `claude purge` が似たパスの別プロジェクトを消す重大バグを修正**。あわせて **MCP スキルが public beta を脱し、2027-01-21 に Team / Enterprise で既定オンになる**（[mcp.md](mcp.md) 参照）、**Claude Ship Admin 権限による Code Review / PR Steward / Claude Approvals の管理委譲**も収載。以下は 2026-12-18 巡回時の記録。）
 
 前回: 2026-12-18（**v2.1.349**（2026-12-16）を反映。改善5件・バグ修正58件の大型リリース（v2.1.350 / v2.1.351 は同日のバグ修正のみ）。ハーネス観点の目玉は **(1) サンドボックスのシェル起動ファイルが空フォルダで実行されるようになった（macOS / Linux）** — **プロジェクト限定のエイリアス・関数が読み込まれない**（Claude Desktop では変数も。settings の `env` を使う）。あわせて**ネットワーク未許可サイトへのコマンドは即失敗してターン後にカードで許可を尋ねる**方式に変わり、`.zshenv` 等を毎コマンド読むシェルでは**変数を設定する Bash コマンドがサンドボックス外で走る前に確認を求める**（`claude -p` では拒否）、**(2) `ConfigChange` の `skills` matcher が `.claude/commands/` と `.claude/agents/` の Markdown 変更でも発火するようになった** — スキルだけを対象にしたいフックは matcher では絞れない、**(3) `sleep` を含むコマンドがブロックされず実行されるようになった（全プロバイダ）** — タイムアウト時またはユーザーのメッセージ送信時にバックグラウンドへ移るが、**`PostToolUse` フックは出力をほとんど / 全く受け取らない**ので `sleep` 待機の結果をフックで検査する設計は不成立（待機は `Monitor` へ）、**(4) `permissionDecision: "defer"` の複数同時 defer が挙動変更** — pending は最大1件、残りは拒否されて Claude に再呼び出しが促される（フックは再試行時に再度走る）。**対話セッションのメイン会話で `defer` を返すと通常の権限フローに流れる**、**(5) プラグインの自動取得が止まった（ハーネス配布に影響）** — プロジェクトの `extraKnownMarketplaces` がある場合は未インストールの `enabledPlugins` をロードせず、マーケットプレイスをプロジェクトだけが宣言している / プロジェクトがカスタム環境変数を設定している場合は自分の `enabledPlugins` もダウンロードしない（`claude plugin install` / `/reload-plugins` が必要）、**(6) 同時実行サブエージェントの既定上限が 20 → 64 に（メモリ 4 GB 以下は 32）**、**(7) MCP サーバーのイベント購読が Pro / Max / Ultra のオプトイン beta として追加**（`CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1`。[mcp.md §8.2.1](mcp.md) に新規収載）、**(8) `CLAUDE_CODE_WEB_SEARCH_MODEL` 追加**（WebSearch の検索実行・要約を担うモデルを指定。`inherit` 可）、**(9) `/design consent` / `/design revoke` / `/design-login` が削除**（スタンドアロン Claude Design 閉鎖。`/design-sync` は Design System artifact にのみ公開）、**(10) `git status` / `diff` / `log` が先に確認を求めるようになった** — 例外は auto モード。リポジトリ内の一部フォルダだけを信頼している場合は**最上位フォルダを信頼する**か、ホームディレクトリなら `--add-dir ~` を使う、**(11) セルフホストランナーで `--trust-workspace false` のとき、ビルトイン名（`Explore` 等）の project サブエージェントが無視される（破壊的）**。あわせて **2026-12-07 に削除された Claude 起草フィードバック**（`SendFeedback` ツール / `feedbackDrafts` / `CLAUDE_CODE_SEND_FEEDBACK`）と、新ツール **`CodeHost`**、`/ship` / `/steward` の GitLab / Bitbucket / Azure DevOps 対応を specs に反映した）
 
@@ -70,6 +72,80 @@
 
 ---
 
+## v2.1.353 (2026-12-18)
+
+改善8件・バグ修正90件の大型リリース。
+
+### 非推奨化・廃止
+
+- **（最重要）advisor ツールが非推奨化し2027年1月に停止**: ドキュメント上の位置づけが `experimental` → `deprecated` に変わった。**停止日** — Claude サブスクリプション / Anthropic Console アカウントは **2027-01-05 UTC**（AWS Marketplace 経由請求の Enterprise 組織は 2027-01-20 UTC）、Claude Platform on AWS / Claude Models on Google Cloud (Anthropic managed) は **2027-01-20 UTC**（v2.1.353+。それ以前のバージョンでは自分でオフにする）。**公式見解は「Claude Code は advisor なしで動くよう最適化済みなので `/model` で単一の強いモデルを選ぶことを推奨」**。停止後も使うには **`CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1`**（v2.1.353+。シェル / user / managed settings のみ。project / local の `env` では無視）。`/advisor` / `--advisor` / `advisorModel` の全経路に非推奨表記が入った
+- **`skipAutoPermissionPrompt` が何もしなくなった**: v2.1.353 で Auto Mode 初回切替時の長い告知そのものが削除されたため。キー自体は受理され続けるので設定に残しても害はない
+- Claude Opus 4.1 のリタイア警告を追加（Bedrock で 2027-01-08、Vertex では 2026-09-14 にリタイア済み）
+- **\[Claude Code on the web] DSA / オリジナル Diffie-Hellman のみを解する MCP サーバーへの接続が非推奨**: 2027-01-04 以降にクラウドセッションからの接続が終了する
+
+### 追加
+
+- **`earlier_results`**（`claude -p --output-format json`）: バックグラウンド作業が別ターンを起こした場合の、**それ以前のターンの回答**を格納する。`-p` を機械的にパースするハーネスは、1回の実行が複数ターンに分かれうる前提で読む必要がある
+- **`ctrl+x d`**: ブロックされたサイト / コマンドを拒否して次のプロンプトへ進む
+- **Mods: `$.mcp.call` に `{ asApp: true }` オプション**: `_meta.ui.visibility: ["app"]` が付いたアプリ専用 MCP ツール（モデルからは隠されたまま）を mod から呼べる
+- **セルフホストランナー**: `claude self-hosted-agent-proxy`（public beta、Linux）が Claude Tag 構成に対応、`--hide-token-from-sandbox`（Windows 以外）でサンドボックス内コマンドにセッショントークンの代替値を渡す。CLI リファレンスに `claude self-hosted-agent-proxy`（`run` / `download` / `status` / `doctor`。v2.1.352+、Linux、public beta）が収載された
+- **\[VSCode] `/plugin install <plugin>@<marketplace>`**、`/plugin install <plugin> --marketplace <source>` でそのプラグインのインストール手順を直接開く
+- **\[Claude Code on the web] `with-network-secrets`**: クラウド環境のセットアップスクリプトでコマンドの前に置くと、環境のネットワークシークレット（社内レジストリ等）を使える
+- **\[Code Review] コスト CSV に「Pull request」選択肢**: 指定期間にレビューした PR ごとに1行（レビュー回数とコスト付き）
+- 不可視文字の `U+` コード表示 / ダイアログ背後の暗転 / フルスクリーンの画像サムネイル・リンクツールチップ・ボタン上のハンドカーソルが**既定オン**になった（それぞれ `CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS=0` / `CLAUDE_CODE_DIM_BEHIND_DIALOGS=0` / `CLAUDE_CODE_IMAGE_THUMBNAILS=0` でオフ。サードパーティプロバイダでは無効）
+- `claude doctor` に Claude in Chrome セクション（組織ポリシーで無効化されている場合にポリシーキー名を表示）と、macOS / Linux での**Windows 形式のサンドボックスパス**・**managed `sandbox.enabled: false` が自分の設定を打ち消していること**への警告
+- macOS の Reduce Motion 設定オン時にほとんどのアニメーションが静止（戻すには `/config` の "Reduce motion" をオフ）
+
+### 変更
+
+- **（ハーネス影響大）`disableAllHooks` / `disableSkillShellExecution` / `"skipWebFetchPreflight": false` が user settings > project `.claude/settings.json` に逆転**: ただし `settings.local.json` には勝たない。**クローンしたリポジトリがユーザーの安全設定を緩められない**ようにする変更。**配布するプロジェクトハーネスが `disableSkillShellExecution: false` を前提にしている場合、ユーザー側が `true` ならプロジェクトでは戻せない**
+- **（ハーネス影響大）`mcp_tool` フックが、サーバーの接続またはセッションが失われた場合に守っているアクションをブロックするケースが生じるようになった**: アクションを通したいなら **`"onFailure": "continue"` を明示**する。通知・ロギング目的の `mcp_tool` フックは、MCP サーバーが落ちるとツール呼び出しごと止まりうる
+- **（ハーネス影響大。v2.1.352 以前から反転）`SubagentStop` フックが `SubagentHandback` でレポートするサブエージェントもブロックできるようになり、`last_assistant_message` がそのレポート本文を持つようになった**（`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` 回まで）。**`PreToolUse` / `PostToolUse` の `tool_input.message` から読む回避策は不要になった**
+- **auto モードが Claude に設定ファイルのブロックルールを見せるようになった**（`permissions.deny` / `autoMode.soft_deny` / `autoMode.hard_deny`。全プロバイダ）。Claude がルールに当たる頻度が下がる
+- **フォルダ信頼ダイアログが簡素化**: 信頼対象のフォルダ / リポジトリ名と警告1つとドキュメントリンクのみを表示し、**ルール・フック・設定ファイルの一覧表示をやめた**。あわせて `permissions` 本文に「**一度信頼するとそのフォルダのファイルはフックや `apiKeyHelper` 経由でコマンドを実行できる。自分が書いていないリポジトリはサブディレクトリを含む全ての `.claude/` と `.mcp.json` を読んでから信頼せよ**」という警告が追加された
+- **MCP サーバー由来のスキルが GA**（`generally available`）。公式 mcp ページから「claude.ai コネクタ由来のスキルはローカル Desktop セッションで段階的にロールアウト中」の但し書きも削除された
+- **\[Code Review] コンパイラや型チェッカが捕まえるエラーを探すのをやめた**: 指摘を「実行時に表面化するバグ」に集中させる。**型エラー・構文エラーの検出を `/code-review` に期待する設計は成立しない**
+- **`x-api-key` の送出条件が変更**: `ANTHROPIC_AUTH_TOKEN` ＋ カスタム `ANTHROPIC_BASE_URL` のリクエストでは、**`ANTHROPIC_API_KEY` / `apiKeyHelper` / カスタムヘッダのいずれかだけ**が `x-api-key` を設定する。プロキシが 401 を返すなら上記のどれかを設定する
+- **MCP サインインのフローが変更**: Claude が出したリンクからのサインイン後、ブラウザでの完了後に **Claude Code が確認を求める（既定の選択は No）**。確認できないセッションは `/mcp` に回される
+- **サンドボックスのネットワーク関連 UX が変更**: ブロックされたサイトのプロンプトはブロックされた呼び出しの下に2行で表示（許可したサイトは緑行で確認）。サンドボックスのサイトの「always allow」は `/permissions` でルールを消した時点で再起動なしに終了（フォアグラウンドセッション）。`/background` は、動作中のサンドボックス化コマンドがネットワークアクセスを失う場合に先に確認するようになった
+- **`claude plugin disable --all` が既定オンのビルトインプラグインを対象外に**: 以前の実行でオフにしてしまった場合は `claude plugin enable cc-plugin-<name>@builtin` で戻す
+- **プラグインのアンインストール時のデータ保持の文言が整理**: 「最後のスコープ」→「**最後に残ったインストール**」。別スコープ / 別プロジェクトにまだ入っていればオプション・シークレット・`~/.claude/plugins/data/<id>/` は保持される。`/plugin` に **「Yes, uninstall and keep its data」** 選択肢が加わった。**`--json` の `keptData: false` は「削除した場合」と「他のインストールが残っているから残った場合」の両方で返る**点に注意
+- **ネイティブインストールのバージョン固定（2027-01-06 以降）**: リリースチャンネルが v2.1.353 より前のリリースに巻き戻った場合、ネイティブインストールはそのバージョンに留まる（`claude install <version>` での明示インストールは可能）
+- **セルフホストランナー（破壊的）**: workspace trust なしの git 読み取りが **split index で失敗**するようになり（`git update-index --no-split-index` で解消）、**サブモジュールの検索を拒否**するようになった
+- **web fetch の表示が単一ツール呼び出しに**: プロンプト下のサブエージェント行も「Message from @web-fetch」行も出なくなった
+- **デスクトップ通知**（大半の claude.ai アカウント）がセッション名と Claude の返答の冒頭を表示するように（`/config` の "Show previews in local notifications" でオフ）
+- **定期タスクの期限の文言が明確化**: 作成から 30 日で期限切れ。**セッションがまだ動いていれば**最後に1回発火してから自分を削除する（v2.1.330 より前は7日）
+
+### 2027-02-16 に予告されている auto モードの大変更（v2.1.353 で告知。ハーネス設計上の最重要事項）
+
+- **`CLAUDE_CODE_AUTO_MODE_SERVER=0` が無視される**: 2027-02-16 18:00 UTC 以降、v2.1.345+ はどのプロバイダでも自前の分類器リクエストを送らなくなり、**クラウドセッション以外では `0` 自体が無視されてサーバー審査を要求する**。Anthropic API 直結では `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1` でもサーバーチェックが残る
+- **auto モードを維持する手順**: (1) 全ての Claude Code を v2.1.345+ に更新、(2) ゲートウェイ側で承認プロンプト / 拒否が出ない設定、(3) `llm-gateway-protocol` の Debug auto mode checks で疎通確認
+- **プランモードで権限プロンプトに切り替わる条件**（v2.1.348+）: ①クラウドプロバイダ / Claude apps gateway のセッション、②リポジトリの設定ファイル外の環境変数で feature flag 取得を切っているセッション、③VS Code のテレメトリ設定オフのセッション。**`dontAsk` モードからプランモードに入った場合は承認が必要なコマンドが拒否される**
+- **（ハーネス影響大）シークレットを足すフックはアクションを走らせられなくなりうる**: フラグ・ヘッダ・URL にシークレットを埋める形は不可。**コマンド先頭の変数代入形式（`GH_TOKEN=<token> gh pr list`）に書き換える**か、auto モード以外を使う
+- **ワークフローのサブエージェントは schema を 4,096 文字以内に**（説明文を除く）。超えると呼び出しが `null` に解決される
+
+### 主要なバグ修正（ハーネス観点）
+
+- **managed `sandbox` に不正値（`false` 等）を置くとサンドボックスがオンになり macOS で全サイトがブロックされる問題を修正**（v2.1.352 の回帰）
+- **`FileChanged` フックが、Bash コマンドがプロジェクト外のフォルダで終了した後に `matcher` 指定ファイルに対して発火しなくなる問題を修正**（`cd` を多用するハーネスでは v2.1.352 以前は黙って沈黙しうる）
+- **サブエージェントに `memory` と `isolation: worktree` を併用すると親セッションのディレクトリに空のメモリフォルダが残る問題を修正**
+- **`find` の `-prune` ＋ `-delete` 併用がプルーン対象フォルダ内のファイルを削除する問題**: 該当コマンドは**拒否されるようになった**（macOS / Linux）
+- **`--tools ""` で全ツールをオフにすると Claude が架空のツール呼び出しとテスト結果を書く問題を修正**
+- **キューに入れたツール呼び出しのうち1つを拒否すると全部拒否したと Claude に伝わる問題を修正**（アプリ / VS Code では実行中の呼び出しについても）
+- **短い `sleep` や Playwright の `browser_wait_for` の後に置いたツール呼び出しが待機終了前に走る問題を修正**（v2.1.349 で導入された `sleep` 挙動の続き。古いページ / ファイルを Claude が見る可能性があった）
+- **`claude plugin validate --strict`** が、拡張子のせいでロードされない `commands` / `outputStyles` / `workflows` ファイルを通してしまう問題を修正
+- **`claude purge` が似た名前のプロジェクトと共有しているメモリ等を削除する問題を修正**（残して一覧表示するようになった）、一部サブフォルダのセッションを飛ばす問題も修正
+- `/rewind` 系の重大な修正3件（前の会話だけが編集したファイルの上書き / 削除、コンパクション済みセッション再開後の誤テキスト復元、取り消したプロンプトで変更されたファイルのスキップ）
+- **@ メンションで他の行を参照した後に Claude が小さいファイルの保存済み編集を上書きする問題**と、**Claude の読み取り中に保存した Jupyter ノートブックを上書きする問題**を修正
+- **`SessionStart` フックと MCP サーバーが、ログイン期限切れ後の VS Code で最短1分おきに起動され続ける問題を修正**
+- `/plugin` 系で Enter 長押しが誤ってプラグインをインストール / 別のものをオン・オフする問題、Git LFS 設定下で `git-lfs` 不在だとマーケットプレース / プラグインのインストールが失敗する問題
+- MCP の接続・再接続まわりの修正多数（通知ストリームだけが切れた場合の "transport dropped mid-call"、"Invalid session ID" 後の再接続不能、HTTP サーバーが資格情報を拒否した後のツール二重実行、stdio サーバーの stderr がデバッグログに出ない、ツール一覧変更の取りこぼし）
+- **アイドルコンパクションが、ツールや指示ファイルの多いセッションでほとんど解放しないまま毎回のポーズで繰り返される問題を修正**
+- `ultrathink` がプロンプト先頭のファイルパスで無視される問題、`CLAUDE_CONFIG_DIR` を自分の設定に書くと macOS で保存済みログインが拾われない問題
+- Bash のログインファイルが `exec` で別シェルを起動する環境でコマンドが走らない問題、`module load` / `spack load` の "command not found"
+
+---
+
 ## v2.1.352 (2026-12-17)
 
 改善6件・バグ修正73件の大型リリース。
@@ -77,7 +153,7 @@
 ### 追加
 
 - **`/code-review --stack`**: ブランチとその積み上げ元（stacked branches）を1回のレビューでまとめて見て、**findings をブランチ単位でグルーピング**する。`--comment` と併用すると各 finding はそれぞれのブランチの PR に投稿される
-- **（ハーネス影響大）設定ファイルの `deny` / `ask` ルールが MCP ツールの個別パラメータを対象にできるようになった**: `mcp__github__create_pull_request(repo:acme*)` のように書ける。従来はツール名単位だけだったため「この MCP ツールは特定リポジトリに対してのみ禁止」といったルールが書けなかった（※本巡回時点で settings-reference / permissions ページには未収載＝changelog 先行）
+- **（ハーネス影響大。2026-12-20 巡回で訂正）MCP ツールの個別パラメータを対象にする deny ルールは `--disallowedTools` フラグ専用で、設定ファイルには書けない**: `mcp__github__create_pull_request(repo:acme*)` のようなパラメータ指定は **CLI フラグ `--disallowedTools` でのみ有効**。**設定ファイルをロードする際、Claude Code は括弧を含む `mcp__` ルールを読み飛ばす**（対話セッション開始時の invalid-settings ダイアログと `claude doctor` の出力に読み飛ばしたルールが列挙される）。前回巡回は changelog の文面だけを根拠に「設定ファイルに書ける」と記録したが、**`permissions` ページ本文（2026-12-20 取得）の `Match by input parameter` 節がこれを否定している**。`.claude/settings.json` に書いたハーネスは**ルールが黙って無効化され、保護が一切かからない**
 - **`pluginRedirects`（managed 設定）**: 組織がユーザーを、あるプラグインから自組織が管理するマーケットプレイスの検証済みコピーへ移行させられる。**有効状態と（シークレット以外の）オプションは引き継がれる**（※changelog 先行）
 - `/diff` にセッション内リポジトリ（`/add-dir` で足したもの等）のタブが付き、複数リポジトリを含むフォルダで開始したセッションでも `/diff` が使えるようになった
 - **`sandbox.network.allowLocalPorts`（macOS）**: サンドボックス化コマンドが **localhost の特定ポートにのみ**接続できるようにする。従来の `sandbox.network.allowLocalBinding` は localhost 任意ポートを開けるため、ポート単位に絞りたい場合はこちらを使う（※changelog 先行）
