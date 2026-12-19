@@ -36,6 +36,7 @@ Claude Code・Codex CLIの公式ドキュメントとスキルエコシステム
 |:--|:--|:--|
 | Claude Code | `https://code.claude.com/docs/llms.txt` | `https://code.claude.com/docs/en/*.md` を抽出（約 230 ページ） |
 | Codex / ChatGPT | `https://learn.chatgpt.com/llms.txt` | `https://learn.chatgpt.com/docs/*` を抽出し `.md` を付けて取得（約 210 ページ） |
+| Agent Skills 標準 | `https://agentskills.io/llms.txt` | 11 ページ。各ページの `.md` 版あり。**`https://agentskills.io/.well-known/search?q={query}` でサイト横断検索を Markdown で返す**ので、クロールより検索が速い（2026-12-20 巡回で発見） |
 
 ```bash
 # ① Claude Code
@@ -114,10 +115,26 @@ targets = [u for u, m in meta['urls'].items()
 
 9. **「changelog 先行」と注記したキーは次回に本文収載を確認する（2026-12-19 巡回で導入）**: 公式ドキュメント本文に未収載のまま changelog だけで告知されるキーが、1リリースで4件まとめて出ることがある（v2.1.352 の `pluginRedirects` / `sandbox.network.allowLocalPorts` / `OTEL_LOG_TOOL_NAMES` / MCP ツールのパラメータ指定ルール）。注記して収載するのは正しいが、**本文が追いついたときに注記を外す仕組みがなく、過去に `onFailure` / `autoCompactWindow` で注記が残り続けた**。**changelog 先行として収載したキーは `kb/update-history.md` の TODO に列挙し、次回 `grep -rl` で本文入りを確認して注記を外すこと。**
 
+10. **新規追加件数は、その回に突合した件数を超えてはならない（2026-12-20 巡回で導入。数値ルール）**: 未突合件数は **2026-12-19 に 89 件、2026-12-20 に 131 件**と2回連続で増えた（それぞれ「74 ページ追加 / 3 件突合」「51 ページ追加 / 36 件突合」）。`reconciled` フラグは**赤字を可視化はするが解消しない**。「次回は消化に充てる」と散文で書くのは前回も試して機能しなかった。
+
+   - **その回に `url-metadata.json` へ追加する新規ページ数 ≤ その回に `reconciled: true` にした件数**。超える分は次回に回す
+   - **未突合が 100 件を超えている回は、新規追加をゼロにして消化に専念する**（索引突合は実施し、未追跡ページの列挙と `excluded` へのトリアージだけ行う）
+
+11. **索引に載るがハーネス設計に効かないページは `excluded` に理由付きで記録する（2026-12-20 巡回で導入）**: 索引突合をすると毎回**未追跡が数百件**列挙される（2026-12-20 時点で 291 件）。このままでは**「まだ見ていない」と「見たうえで不要と判断した」が区別できず、同じトリアージを毎回やり直す**ことになる。
+
+   `url-metadata.json` に **`excluded`**（`groups`: パターン＋`reason` の配列）を持たせ、**未追跡リストから除外して再掲しない**。判断を覆したくなったらリストから外す。セルフホスト / ゲートウェイ構築手順、クラウドプロバイダ個別の接続手順、クライアント UI、ChatGPT 消費者向け機能、Codex Security（別製品）等が対象。
+
+```python
+# 未追跡から excluded を差し引く
+import fnmatch
+def is_excluded(u, meta):
+    return any(fnmatch.fnmatch(u, g['pattern']) for g in meta.get('excluded', {}).get('groups', []))
+```
+
 キャッシュファイル:
 ```
 .patrol-cache/
-├── url-metadata.json   ← URL, content_hash, checked_at, status, reconciled, notes
+├── url-metadata.json   ← URL, content_hash, checked_at, status, reconciled, notes, excluded
 └── md/                 ← 取得した `.md` 本文（次回の diff 基準。毎回上書き保存する）
 ```
 
@@ -128,6 +145,26 @@ targets = [u for u, m in meta['urls'].items()
 **`status == changed` のURL、および `reconciled == false`（まだ一度も specs と突合していない）URL** の内容を読み取り、対応するspecs/ファイルと比較して更新判断する。突合が済んだら `reconciled: true` に更新する。
 
 > **カバレッジ確認は `grep -rl`（ヒットしたファイル名のみ）を使う**。`grep -rc` はファイルごとに `path:0` を並べるため、非ゼロが埋もれて読み違えやすい（2026-12-19 巡回の反省4）。
+
+> **「対応なし」は未検証の主張として毎回検査する（2026-12-20 巡回の最大の反省。必須手順）**: 2026-12-19 に `permissions.deny` → 「Codex に対応なし」の誤りを訂正したが、**2026-12-20 に同じ原因の誤りがさらに3件見つかった**——「Codex にメモリシステムなし」（実際は `[features] memories = true` で動く。6箇所）、「Web 検索は Codex 固有、Claude 側はなし」（実際は `WebSearch` がある）、「プラグインは Claude 固有」（実際は Codex にもマーケットプレイスがある）。
+>
+> **なぜ索引突合の手順では防げなかったか**: 索引突合は**新しい事実を取りこぼさない**ための手順であって、**既に書いてある誤った断定を見つけ直す**手順ではない。`customization/memories.md` は 2026-12-19 の突合対象に入っていたのに、誰も `mapping/` の「メモリなし」と突き合わせなかった。**ページを巡回対象に入れても、その記述を読み返す動機がなければ訂正されない。**
+>
+> **「Web 検索は Claude 側になし」に至っては外部情報すら不要だった**——`specs/claude/tools.md` に `WebSearch` が3箇所書いてある。**自分のリポジトリ内で矛盾していたのに照合していなかった。**
+>
+> **手順**:
+>
+> 1. `grep -n "対応なし\|固有" mapping/*.md` で主張を列挙する（2026-12-20 時点で「対応なし」73 件、「〜固有」39 件が未検証のまま残っている）
+> 2. **そのうち、その回に本文を取得したページが扱う領域のものだけ**を突き合わせる（全件を毎回やる必要はない）
+> 3. **まず `specs/` 内で裏が取れないかを先に見る**。外部取得より安く、今回の「Web 検索」はこれで足りた
+
+> **抽出件数が想定と桁違いなら、データではなく抽出コードを疑う（2026-12-20 巡回の反省2）**: `config-file/config-reference.md`（157KB）からキーを抽出する際、Markdown テーブル記法（`| \`key\``）を仮定して **7 キーしか取れず**、「specs/codex は概ね収載済み」と誤判定する一歩手前だった。実際は `<ConfigTable options={[{key: "...", ...}]}>` という JSX ブロックで、正しく抽出すると **515 キー**あった。**157KB から 7 キーは明らかにおかしい。** 「ステータスコード単体を結論の根拠にしない」（2026-12-17）と同型で、**中間結果を一度も検算せずに結論へ進まないこと**。
+
+```bash
+# 公式ドキュメントのキー表は Markdown テーブルとは限らない。まず構造を見る
+grep -nE '^#|<ConfigTable|^\| `' "$f" | head -30
+grep -oE 'key: "[^"]+"' "$f" | sed 's/key: "//; s/"//' | sort -u   # ConfigTable 形式
+```
 
 **AIエージェントとして柔軟に判断する。スクリプト的な固定処理ではない。**
 
