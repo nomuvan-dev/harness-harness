@@ -183,7 +183,7 @@ servers:
 | **モデル指定** | エージェントごとに設定可能 | 不可 | Claude 固有 |
 | **ツール制限** | `tools` / `disallowedTools` フロントマター | 不可 | Claude 固有 |
 | **バックグラウンド実行** | `background: true` / `Ctrl+B` | 実験的 (`/ps`) | 両方ある程度サポート |
-| **永続メモリ** | `memory` フロントマター | なし | Claude 固有 |
+| **永続メモリ** | `memory` フロントマター | なし | Claude 固有（**サブエージェント単位の**メモリ。Codex にもメモリ機構自体はあるがスレッド単位。2026-12-20 巡回で備考を明確化） |
 
 ---
 
@@ -323,6 +323,6 @@ fi
 | Skills | 包括的 | 正式サポート（stable） | 高（SKILL.md フォーマット共通、ディレクトリ名変換のみ） |
 | プロファイル | なし | サポート | なし（Codex 固有、Claude はエイリアスで代替） |
 | 非対話実行 | サポート | 包括的 | 高（フラグ名変換で対応可能） |
-| Web 検索 | なし | サポート | なし（Codex 固有） |
-| メモリシステム | オートメモリ | なし | なし（Claude 固有） |
-| プラグイン | サポート | なし | なし（Claude 固有） |
+| Web 検索 | **`WebSearch` ツール** | **`web_search`（`disabled` / `cached` / `indexed` / `live`）** | **高**（**2026-12-20 巡回で訂正。従来「Claude 側はなし」としていたのは誤り**）。Claude は `WebSearch` / `WebFetch` ツールと `permissions` の `WebFetch(domain:...)` ルールで制御。Codex は `web_search` の4モードと管理側の `allowed_web_search_modes`（`disabled` は常に許可）で制御。**Codex 側はキャッシュ利用 / インデックス利用 / ライブ取得を段階で選べる**のが差分 |
+| メモリシステム | オートメモリ（既定オン、人が編集する前提） | **`[features] memories = true`（既定オフ、generated state 扱い）** | **中**（**2026-12-20 巡回で訂正。従来「Codex 側はなし」としていたのは誤り**）。双方に機構があるがファイル構造も編集方針も非互換。[claude-to-codex.md §9](claude-to-codex.md) 参照 |
+| プラグイン | サポート（マーケットプレイス / `plugin.json`） | **サポート**（`codex plugin marketplace`、`marketplaces.*`、`plugins.<plugin>.*`、`/plugins`） | **中**（**2026-12-20 巡回で訂正。従来「Codex 側はなし」としていたのは誤り**）。双方にマーケットプレイス機構があり、**管理側の統制キーも対応する**（Claude の `pluginRedirects` ↔ Codex の `marketplaces.restrict_to_allowed_sources` / `allowed_sources`）。マニフェスト形式は非互換 |

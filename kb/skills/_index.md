@@ -1,6 +1,6 @@
 ---
 title: Agent Skills エコシステム
-last_patrol: "2026-12-13"
+last_patrol: "2026-12-20"
 standard: agentskills.io (46 platforms confirmed)
 tracked_skills: 25  # recommended.md の行数（Tier A 12 / Tier B 13）
 patrol_schedule: weekly (月曜)

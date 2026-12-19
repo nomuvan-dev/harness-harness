@@ -1,6 +1,6 @@
 ---
 title: スキルエコシステム参照先
-last_checked: "2026-11-03"
+last_checked: "2026-12-20"
 ---
 
 # スキルエコシステム参照先
@@ -12,7 +12,7 @@ last_checked: "2026-11-03"
 | サイト | URL | 役割 | 巡回優先度 |
 |--------|-----|------|----------|
 | claude.com/plugins | https://claude.com/plugins | 公式プラグインディレクトリ。72+件、24カテゴリ | 高 |
-| anthropics/skills (GitHub) | https://github.com/anthropics/skills | 公式スキル実装例。source-available | 高 |
+| anthropics/skills (GitHub) | https://github.com/anthropics/skills | 公式スキル実装例。source-available（**209.8K stars、最終更新 2026-12-17**。2026-12-20 確認） | 高 |
 | anthropics/claude-plugins-official (GitHub) | https://github.com/anthropics/claude-plugins-official | 高品質プラグインディレクトリ | 中 |
 | Claude Code Skills Docs | https://code.claude.com/docs/en/skills | スキル仕様・ベストプラクティス | 高 |
 
@@ -24,14 +24,14 @@ last_checked: "2026-11-03"
 | Codex Plugins Docs | https://developers.openai.com/codex/plugins | Plugins = installable distribution unit。作成手順の実体は learn.chatgpt.com/docs/build-plugins | 高 |
 | openai/plugins (GitHub) | https://github.com/openai/plugins | **2026-10-06 に archive 解除（復活）を確認**。7,309 stars、最終更新 2026-09-28。Codex プラグイン実例の現役キュレーションカタログ（`plugins/<name>/` + `.codex-plugin/plugin.json`、figma / notion / build-ios-apps / build-macos-apps / build-web-apps / expo / netlify / remotion / google-slides）。マーケットプレイスは `.agents/plugins/marketplace.json`（API キーログイン用は `api_marketplace.json`） | 高（復活） |
 | openai/skills (GitHub) | https://github.com/openai/skills | **deprecated 継続**（28,468 stars、2026-11-03 確認。デフォルトブランチにコミット増なし）。README が 2026-09-08 更新で後継として「復活した openai/plugins」＋ build-plugins ガイドを案内。`$skill-installer` の手順記載は維持 | 低（凍結） |
-| openai/codex-plugin-cc (GitHub) | https://github.com/openai/codex-plugin-cc | **Claude Code から Codex を使う公式プラグイン**（32.2K stars）。2026-08-24 の公式 changelog が `codex mcp-server` 非推奨の移行先として案内。OpenAI が GitHub 上で現役維持している数少ないカタログ | 高 |
+| openai/codex-plugin-cc (GitHub) | https://github.com/openai/codex-plugin-cc | **Claude Code から Codex を使う公式プラグイン**（**36.0K stars、ただし `pushed_at` は 2026-07-08 で約5ヶ月更新なし**。2026-12-20 確認。スター数は伸びているがコード更新は止まっており、**参照先としては「公式が案内している移行先」以上の意味を持たせない**のが安全）。2026-08-24 の公式 changelog が `codex mcp-server` 非推奨の移行先として案内。OpenAI が GitHub 上で現役維持している数少ないカタログ | 高 |
 | Codex app server Docs | https://learn.chatgpt.com/docs/app-server | `codex app-server`（JSON-RPC 2.0）の一次情報。`codex mcp-server` の後継 | 中 |
 
 ## オープン標準
 
 | サイト | URL | 役割 | 巡回優先度 |
 |--------|-----|------|----------|
-| agentskills.io | https://agentskills.io/ | Agent Skills仕様。**46プラットフォーム採用**（2026-10-06 実カウント。2026-11-03 巡回では clients.md がJSレンダリングで実カウント不能、仕様本文に変更なしのため据え置き）。SKILL.mdフォーマット、3段階の段階的開示（Discovery / Activation / Execution）。仕様バージョン変更なし | 中 |
+| agentskills.io | https://agentskills.io/ | Agent Skills仕様。**46プラットフォーム採用**（2026-10-06 実カウント。以降 clients ページは `.md` 版でもJSレンダリングのため実カウント不能で据え置き。2026-12-20 再確認）。SKILL.mdフォーマット、3段階の段階的開示（Discovery / Activation / Execution）。**仕様バージョンは 1.0 のまま（2026-12-20 確認）**。frontmatter は必須が `name`（最大64文字・小文字英数とハイフン・先頭末尾ハイフン不可）/ `description`（最大1024文字）、任意が `license` / `compatibility`（最大500文字）/ `metadata` / `allowed-tools`（**Experimental 表記**）。**2026-12-20 巡回で取得経路が改善**: `https://agentskills.io/llms.txt`（11ページの索引）と各ページの `.md` 版が公開され、さらに **`https://agentskills.io/.well-known/search?q={query}`（Cloudflare AI Search）でサイト横断検索を Markdown で返す**ようになった。クロールせず検索で済ませられる。公式 Discord も開設された | 中 |
 
 ## コミュニティ
 

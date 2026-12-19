@@ -1,6 +1,8 @@
 # OpenAI Codex CLI 設定仕様
 
-最終更新: 2026-12-19（巡回更新。**`learn.chatgpt.com` 側の未追跡ページ 32 件を新規に巡回対象へ加え、Codex ハーネス設計の中核仕様を3点収載**: ①**§5.5 `.rules` ファイルと `prefix_rule()`** — Starlark による実行ポリシー（`allow` / `prompt` / `forbidden`、最も厳しい決定が勝つ、`match` / `not_match` のインラインテスト、`codex execpolicy check` での検証）。**最重要はシェルラッパーの扱い**で、プレーンな線形チェーン（`&&` / `||` / `;` / `|`）は個別コマンドに分割評価されるが、**リダイレクト・コマンド置換・変数代入・ワイルドカード・制御構文を含むと `bash -lc` 全体として判定され、個別コマンドの allow ルールが効かない**。従来「app-server README 待ち」としていた TODO をこれで決着、②**§5.6 権限モード**（Approve for me = Auto-review 行き / Ask for approval = 人が各要求をレビュー。CLI では `/permissions`。**モードの存在をハーネスが前提にしない**）、③**`SKILL.json` と `agents/openai.yaml` の優先関係の TODO を決着**（§6.5。公式スキルドキュメントは `SKILL.md` ＋ `agents/openai.yaml` のみを規定し `SKILL.json` に言及しない。`SKILL.json` は app-server リファレンス限定の経路なので、ハーネスが書く側として従うのは `agents/openai.yaml` のみ。以後再掲しない）。あわせて CLI 0.179.0（2026-12-17）で**サンドボックス外での再試行に別途承認が必要**・**読み取り専用制限が symlink 経由でも維持**（[changelog.md](changelog.md)）。以下は 2026-12-16 巡回時の記録。）
+最終更新: 2026-12-20（巡回更新。**一次情報 `config-file/config-reference.md`（157KB）と本ファイルのキー単位突合を初めて実施**し、**同リファレンスが列挙する 515 キー / トップレベル 103 ルートのうち、53 ルートが specs/codex/ 全体に一度も現れていない**ことを測定した（キー単位では 468 件が未収載）。**specs/codex 側は Claude 側ほど一次情報と照合されていない**という従来の推測が定量的に裏付けられた形。今回はそのうち**ハーネス設計に直結する 40 キー強を §1.4 として新規収載**（指示注入系 `developer_instructions` / `additional_developer_instructions` / `model_instructions_file` / `compact_prompt`、**自動レビュー `auto_review.*` と `guardian_policy_config` / `approvals_reviewer`**、コンパクション `model_auto_compact_token_limit*` / `model_post_turn_compact_threshold_percent`、**管理者による選択肢制限 `allowed_*` 群**、**メモリ `memories.*`**、**マーケットプレイス統制 `marketplaces.allowed_sources` / `restrict_to_allowed_sources`** 等）。残りは §1.4 末尾に未収載ルートの一覧として明示した。以下は 2026-12-19 巡回時の記録。）
+
+前回: 2026-12-19（巡回更新。**`learn.chatgpt.com` 側の未追跡ページ 32 件を新規に巡回対象へ加え、Codex ハーネス設計の中核仕様を3点収載**: ①**§5.5 `.rules` ファイルと `prefix_rule()`** — Starlark による実行ポリシー（`allow` / `prompt` / `forbidden`、最も厳しい決定が勝つ、`match` / `not_match` のインラインテスト、`codex execpolicy check` での検証）。**最重要はシェルラッパーの扱い**で、プレーンな線形チェーン（`&&` / `||` / `;` / `|`）は個別コマンドに分割評価されるが、**リダイレクト・コマンド置換・変数代入・ワイルドカード・制御構文を含むと `bash -lc` 全体として判定され、個別コマンドの allow ルールが効かない**。従来「app-server README 待ち」としていた TODO をこれで決着、②**§5.6 権限モード**（Approve for me = Auto-review 行き / Ask for approval = 人が各要求をレビュー。CLI では `/permissions`。**モードの存在をハーネスが前提にしない**）、③**`SKILL.json` と `agents/openai.yaml` の優先関係の TODO を決着**（§6.5。公式スキルドキュメントは `SKILL.md` ＋ `agents/openai.yaml` のみを規定し `SKILL.json` に言及しない。`SKILL.json` は app-server リファレンス限定の経路なので、ハーネスが書く側として従うのは `agents/openai.yaml` のみ。以後再掲しない）。あわせて CLI 0.179.0（2026-12-17）で**サンドボックス外での再試行に別途承認が必要**・**読み取り専用制限が symlink 経由でも維持**（[changelog.md](changelog.md)）。以下は 2026-12-16 巡回時の記録。）
 
 前回: 2026-12-16（巡回更新。**プラグイン同梱フックの2点を追補**（公式 hooks ドキュメント本文と突合）: ①**プラグイン更新で同梱スクリプトの中身が変われば、フック定義が同一でも再レビューが要求される**、②マニフェストの `hooks` エントリは `./` 始まりのパス / パス配列 / インライン hooks オブジェクト / その配列のいずれでもよく、**定義した場合は既定の `hooks/hooks.json` ではなくマニフェストのエントリが使われる**。Codex CLI の新安定版はなし（0.177.4 のまま）。以下は 2026-12-13 巡回時の記録。0.172.0〜0.177.3 を反映: **同期フックの `onFailure: block`（0.173.0）**、**Agent Plugins が `plugin.json` でフックを宣言可能に（0.175.0）**、**`features.daemon_updates = false` による管理者のデーモン更新ブロック（0.173.0）**、**`tui.max_conversation_width`（0.175.0）**、**`config_server.oauth` の自動発見（0.173.0）**、**connected app ツールごとの承認 reviewer（0.172.0）**、**`code_mode_host_grpc` の非推奨化（0.172.0）**、MCP 接続共有の既定化（0.173.0）。**破壊的: `-c` / `--config` の非推奨化（0.175.0）** は commands.md 参照）
 
@@ -192,6 +194,116 @@ composer の一部アクションは `tui.keymap.global` のバインドにフ�
 - 当プロバイダでは **Web 検索は非対応**（`web_search` 設定に関わらず送信されない）
 
 > 0.147.0 で入った Bedrock 向けのキャッシュ済み Web 検索・リモート会話コンパクションは、managed Bedrock APIキー認証（0.140.0）経路の話であり、本組み込みプロバイダとは別枠。
+
+---
+
+
+### 1.4 一次リファレンスとの突合で判明した未収載キー（2026-12-20 巡回で新規収載）
+
+一次情報は `https://learn.chatgpt.com/docs/config-file/config-reference.md`（`<ConfigTable>` JSX ブロックに 515 キーを列挙）。
+以下はそのうち**ハーネス設計に直結するもの**。`requirements.toml`（管理者が配る要件ファイル）由来のキーは「管理」と注記した。
+
+#### 1.4.1 指示の注入・置換（ハーネスの中核）
+
+| キー | 型 | 説明 |
+|------|-----|------|
+| `developer_instructions` | string | セッションに注入する**追加の developer instructions**。Claude 側の「追加指示」に相当 |
+| `additional_developer_instructions` | string | **管理**。別個の developer メッセージとして追加される管理者指示。**コンテキストマーカー込みで推定 10,000 トークンを超えると Codex は拒否する**（上限あり。長大な組織ポリシーは分割か外部ファイル参照にする） |
+| `model_instructions_file` | string (path) | **`AGENTS.md` の代わりに、組み込み指示そのものを置き換えるファイル**。**`AGENTS.md` 階層を前提にしたハーネスはこのキーが設定されていると土台ごと変わる**ため、配布時は未設定であることを確認する |
+| `compact_prompt` | string | 履歴コンパクション用プロンプトのインライン上書き |
+| `experimental_compact_prompt_file` | string (path) | 同上をファイルから読む（experimental） |
+
+> **ハーネス観点**: Claude Code の `CLAUDE.md` ＋ `rules` に相当する層が、Codex では **`AGENTS.md`（§2）／ `developer_instructions` ／ `model_instructions_file`** の3経路に分かれている。`model_instructions_file` だけは**置換**なので、他2つと性質が違う。
+
+#### 1.4.2 自動レビュー（`auto_review`）と承認レビュアー
+
+| キー | 型 | 説明 |
+|------|-----|------|
+| `auto_review` | table | **管理**。自動レビュー要件 |
+| `auto_review.policy` | string | 既定の Auto-review ポリシーを置き換える Markdown テキスト。**管理 `guardian_policy_config` が優先**。空値は無視 |
+| `auto_review.ignore_rules` | array\<string\> | **指定モデルについて実行ポリシーの `allow` プレフィックスルールを無視する**完全モデル slug 配列。**プロバイダ名前空間まで含めた完全一致が必要**（`required_on_models` と違い名前空間省略形は不可）。**deny ルールとネットワークルールは引き続き効く** |
+| `auto_review.required_on_models` | array\<string\> | 自動レビューを必須にするモデル slug。**プロバイダ名前空間は省く**こと・空文字と前後空白は不可。複数の要件ソースのリストは合成される |
+| `approvals_reviewer` | `user` \| `auto_review` | `on-request` / granular ポリシー下で**誰が対象リクエストをレビューするか**。**CLI の既定は `user`**、**デスクトップの既定は `auto_review`**（設定やワークスペースの承認ポリシーがなければ）。**このキーはサンドボックスを変えない** |
+| `allowed_approvals_reviewers` | array\<string\> | **管理**。`approvals_reviewer` に許す値 |
+| `guardian_policy_config` | string | **管理**。既定の Auto-review ポリシーを置き換える Markdown。**ローカルの `[auto_review].policy` に優先する** |
+
+> **ハーネス観点（重要）**: **Codex には「承認をユーザーではなく自動レビュアーに委ねる」という層が設定キーとして存在する**。Claude Code の auto モード（サーバー側分類器）と役割が似るが、**Codex 側はポリシー本文を Markdown で差し替えられる**点が大きく違う（`auto_review.policy` / `guardian_policy_config`）。無人運用ハーネスを Codex で組む場合、`approvals_reviewer = "auto_review"` ＋ ポリシー Markdown が中心的な設計手段になる。
+
+#### 1.4.3 コンパクション
+
+| キー | 型 | 説明 |
+|------|-----|------|
+| `model_auto_compact_token_limit` | number | 自動コンパクションを発火させるトークン閾値（未設定ならモデル既定） |
+| `model_auto_compact_token_limit_scope` | `total` \| `body_after_prefix` | 閾値を**アクティブコンテキスト全体**（`total`、既定）で数えるか、**持ち越されたコンパクションウィンドウ接頭辞より後の増分だけ**（`body_after_prefix`）で数えるか |
+| `model_post_turn_compact_threshold_percent` | integer (0–100) | **最終応答の後**に、アクティブコンテキストが使用可能ウィンドウのこの割合に達していたらコンパクションする。省略または `0` でターン終端コンパクション無効。通常の自動コンパクション上限は引き続き適用 |
+| `tool_output_token_limit` | number | 個々のツール / 関数出力を履歴に保存する際のトークン予算 |
+
+#### 1.4.4 管理者による選択肢の制限（`allowed_*` 群。すべて**管理**）
+
+| キー | 型 | 説明 |
+|------|-----|------|
+| `allowed_approval_policies` | array\<string\> | 許可する承認ポリシー（`on-request` / `never` / `granular` 等）。**`untrusted` を含めると「untrusted プロジェクト由来のより厳しいポリシー」を許可できる**（`approval_policy` で直接選ぶことはできない） |
+| `allowed_sandbox_modes` | array\<string\> | `sandbox_mode` に許す値 |
+| `allowed_permission_profiles` | table\<boolean\> | **許可する権限プロファイルの完全なリスト**。`true` のものだけ許可され、**省略または `false` のものは拒否される（将来のバージョンで追加されるプロファイルも含む）**。要件ソース合成時はプロファイル名で突き合わせる |
+| `allowed_login_methods` | array\<string\> | `chatgpt` / `api` のいずれかまたは両方。省略ならログイン方法を制限しない。設定するなら最低1つ必要。`api` は Amazon Bedrock を含む API 認証を許可。**ローカルの system requirements ファイルまたは macOS MDM 経由のみ。クラウド管理値は無視される** |
+| `allowed_web_search_modes` | array\<string\> | `web_search` に許す値（`disabled` / `cached` / `indexed` / `live`）。**`disabled` は常に許可**され、空リストは実質 `disabled` のみ許可 |
+| `allowed_chatgpt_workspaces` | array\<string\> | ChatGPT ログイン（Codex アクセストークン含む）を列挙したワークスペース ID に限定。**空リストで ChatGPT ログインを無効化**（許可されていれば API 認証は残る）。ローカル requirements または macOS MDM 経由のみ |
+| `remote_sandbox_config` | array\<table\> | ホスト別のサンドボックス要件。`hostname_patterns` が解決後のホスト名にマッチした**最初のエントリ**が、そのソースのトップレベル `allowed_sandbox_modes` を上書きする。**現状オーバーライドできるのはサンドボックスモードのみ** |
+| `enforce_residency` | string | Codex サービストラフィックに対応データレジデンシーを強制。**現状受け付ける値は `us` のみ** |
+
+> **ハーネス観点**: **`allowed_permission_profiles` は「省略＝拒否」セマンティクス**なので、将来の Codex が新しい権限プロファイルを足しても自動では許可されない。これは Claude Code の `permissions.allow`（マージ方式）とは逆の設計で、**管理側がホワイトリストを明示的に更新し続ける前提**になっている。
+
+#### 1.4.5 メモリ（`memories.*`）
+
+| キー | 型 | 説明 |
+|------|-----|------|
+| `memories.use_memories` | boolean | `false` で**既存メモリを以後のセッションに注入しない**。既定 `true` |
+| `memories.generate_memories` | boolean | `false` で**新規スレッドをメモリ生成の入力として保存しない**。既定 `true` |
+| `memories.version` | `v1` \| `v2` | ローカルメモリストアの選択。メモリ有効時、**新規ホームでは `v2`、`$CODEX_HOME/memories/` が既存なら `v1`** が既定。`dual_write = false` を明示すると既定は `v1` のまま |
+| `memories.disable_on_external_context` | boolean | `true` で、**MCP ツール呼び出し・Web 検索・ツール検索など外部コンテキストを使ったスレッドをメモリ生成から除外**する。既定 `false`。旧名 `memories.no_memories_if_mcp_or_web_search` |
+
+その他: `memories.consolidation_model` / `consolidation_service_tier` / `extract_model` / `dual_write` / `max_raw_memories_for_consolidation` / `max_rollout_age_days` / `max_rollouts_per_startup` / `max_unused_days` / `min_rate_limit_remaining_percent` / `min_rollout_idle_hours`。
+
+> **ハーネス観点**: Claude Code のオートメモリ（`MEMORY.md`）が **v2.1.348 で「厳守すべき指示としては提示されない」** に変わったのと対照的に、Codex 側は**メモリ生成そのものを設定で細かく制御する**方向。**外部コンテキストを使ったセッションを除外する `disable_on_external_context` は、MCP 多用ハーネスでメモリ汚染を防ぐ実用的なスイッチ**。
+
+#### 1.4.6 マーケットプレイス統制（プラグイン配布）
+
+| キー | 型 | 説明 |
+|------|-----|------|
+| `marketplaces.restrict_to_allowed_sources` | boolean | `true` で、**マーケットプレイスの追加・プラグインインストール・リフレッシュ・ランタイムロードのすべてで、設定済みマーケットプレイスソースが `allowed_sources` にマッチすることを要求**する。**OpenAI キュレーションの Git カタログ（API キー用カタログ含む）もこの allowlist に合致する必要がある**。バンドル済みプラグインとリモートインストールされたワークスペースプラグインは、このキュレーション Git ソースポリシーとは別扱い |
+| `marketplaces.allowed_sources` | table | 管理者が付けたルール名をキーとする許可マーケットプレイスソース。**異なる名前は要件レイヤーをまたいで累積**し、同じ名前の下のフィールドは通常のレイヤー優先順位に従う。各エントリは `host_pattern` / `path` / `ref` / `source` / `url` を持つ |
+| `marketplaces.<name>.source` / `.source_type` / `.ref` / `.sparse_paths` | - | マーケットプレイス定義本体 |
+
+> **ハーネス観点**: harness-harness のようにハーネスをプラグインとして配る運用では、**受け手の組織が `restrict_to_allowed_sources = true` を設定していると `allowed_sources` に自分のソースを登録してもらわない限りロードすらされない**。Claude Code 側の `pluginRedirects`（managed）と並ぶ、配布側が意識すべき統制キー。
+
+#### 1.4.7 その他のハーネス関連キー
+
+| キー | 型 | 説明 |
+|------|-----|------|
+| `plan_mode_reasoning_effort` | string | **プランモード専用の reasoning effort 上書き**。未設定ならプランモード組み込みのプリセット既定 |
+| `review_model` | string | **`/review` が使うモデルの上書き**（既定は現在のセッションモデル） |
+| `model_verbosity` | `low`/`medium`/`high` | GPT-5 Responses API の verbosity 上書き |
+| `hide_agent_reasoning` | boolean | **TUI と `codex exec` の両方**で reasoning イベントを抑止 |
+| `show_raw_agent_reasoning` | boolean | モデルが出す場合に生の reasoning を表示 |
+| `notify` | array\<string\> | **通知時に起動されるコマンド**。Codex から JSON ペイロードを受け取る（ハーネスから通知連携を組む入口） |
+| `background_terminal_max_timeout` | number (ms) | 空の `write_stdin` ポーリングの最大ポーリング窓。既定 `300000`（5分）。**旧キー `background_terminal_timeout` の置き換え** |
+| `thread_unload_delay_secs` | integer | app server が購読者のいない非アクティブスレッドをアンロードするまでの秒数。`0` で条件成立次第アンロード。既定 `60` |
+| `mcp_optional_startup_grace_ms` | integer (ms) | 初期ツールカタログ構築時に**オプショナル MCP サーバーを待つ共通の待ち時間**。既定 `1000`。`0` にすると各サーバーの `startup_timeout_sec` を待つ |
+| `mcp_oauth_credentials_store` | `auto`/`file`/`keyring` | MCP OAuth 資格情報の保存先 |
+| `oss_provider` | `lmstudio` \| `ollama` | `--oss` 実行時の既定ローカルプロバイダ（未設定なら都度プロンプト） |
+| `sqlite_home` | string (path) | **管理**。Codex が SQLite ベースのランタイム状態を置くディレクトリを強制 |
+| `allow_symlinked_codex_home` | boolean | macOS で、`$CODEX_HOME` 配下の書き込み可能サンドボックスルートがシンボリックリンクを辿ることを許可。**起動時に実行ホストの `$CODEX_HOME/config.toml` からのみ読む**。有効化は「そのディレクトリ外のターゲット」「コマンド間で変わるターゲット」を信頼することを意味する。**追加の書き込みルートは与えない**。既定 `false` |
+| `allow_remote_control` / `allow_appshots` / `allow_browser_and_computer_use` | boolean | **管理**。`false` でそれぞれ Remote Control / Appshots / （Browser Use と Computer Use の両方）を無効化。**`true` や省略は機能を有効化するわけではない**（残りの機能・ポリシー・承認チェックは引き続き適用） |
+| `suppress_unstable_features_warning` | boolean | 開発中の feature flag 有効時に出る警告を抑止 |
+| `experimental_use_unified_exec_tool` | boolean | unified exec を有効化する**旧名**。`[features].unified_exec` または `codex --enable unified_exec` を使うこと |
+
+#### 1.4.8 未収載のまま残っているトップレベルルート（次回以降の対象）
+
+一次リファレンスのトップレベル 103 ルートのうち、本節の収載後も specs/codex/ に記述がないもの:
+
+`allow_local` / `analytics` / `application`（`.network.*` / `.storage.*`）/ `browser_use`（約20サブキー）/ `chatgpt_base_url` / `computer_use`（約15サブキー）/ `desktop.custom_file_handlers` / `in_app_browser` / `model_catalog_json` / `model_providers`（約35サブキー。Bedrock / GCP / ゲートウェイ設定）/ `notice.*` / `openai_base_url` / `tool_suggest` / `unsafe_enforce_sqlite_journal_mode`
+
+**優先度の判断**: `model_providers.*` は**エンタープライズのプロバイダ / ゲートウェイ構成に直結するので次回最優先**。`browser_use` / `computer_use` は**ハーネスが Codex にブラウザ・デスクトップ操作をさせる設計を採る場合にのみ必要**なので、採用時に深掘りする。`application` / `desktop` / `in_app_browser` / `notice` / `analytics` は**デスクトップアプリ UI 寄りでハーネス設計には効かない**と判断（この判断自体をここに記録し、以後 TODO に積み直さない）。
 
 ---
 
