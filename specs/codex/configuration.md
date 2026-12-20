@@ -297,13 +297,84 @@ composer の一部アクションは `tui.keymap.global` のバインドにフ�
 | `suppress_unstable_features_warning` | boolean | 開発中の feature flag 有効時に出る警告を抑止 |
 | `experimental_use_unified_exec_tool` | boolean | unified exec を有効化する**旧名**。`[features].unified_exec` または `codex --enable unified_exec` を使うこと |
 
-#### 1.4.8 未収載のまま残っているトップレベルルート（次回以降の対象）
+#### 1.4.8 モデルプロバイダ（`model_providers.*`。2026-12-21 巡回で新規収載）
+
+前回の最優先 TODO。**エンタープライズのプロバイダ / LLM ゲートウェイ構成に直結する 35 キー**。`openai` / `ollama` / `lmstudio` の**3 ID は予約済みで上書き不可**。
+
+**接続とモデル探索**
+
+| キー | 型 | 説明 |
+|:--|:--|:--|
+| `model_providers.<id>.name` | string | 表示名 |
+| `model_providers.<id>.base_url` | string | API ベース URL |
+| `model_providers.<id>.model_catalog_url` | string | Codex ネイティブのモデルカタログの完全 URL。**`base_url` とスキーム / ホスト / ポートが一致する場合は既存のゲートウェイ OAuth 資格情報で取得できる**。省略でプロバイダ既定のモデル探索 |
+| `model_providers.<id>.wire_api` | `responses` | **`responses` のみサポート**（既定）。かつての `chat` 系は選べない |
+
+**認証（4 方式が排他）**
+
+| キー | 型 | 説明 |
+|:--|:--|:--|
+| `model_providers.<id>.env_key` | string | API キーを供給する環境変数名（**推奨**） |
+| `model_providers.<id>.env_key_instructions` | string | キー設定手順の案内文 |
+| `model_providers.<id>.experimental_bearer_token` | string | ベアラトークン直書き（**非推奨**。`env_key` を使う） |
+| `model_providers.<id>.requires_openai_auth` | boolean | OpenAI 認証を使う（既定 `false`） |
+| `model_providers.<id>.auth` | table | **コマンドでベアラトークンを得る方式**。`env_key` / `experimental_bearer_token` / `requires_openai_auth` との併用不可 |
+| `model_providers.<id>.auth.command` | string | トークンを **stdout に印字する**実行ファイル |
+| `model_providers.<id>.auth.args` | array\<string> | 引数 |
+| `model_providers.<id>.auth.timeout_ms` | number | 実行タイムアウト（既定 `5000`） |
+| `model_providers.<id>.auth.refresh_interval_ms` | number | 先回り更新間隔（既定 `300000`）。**`0` で認証リトライ後のみ更新** |
+| `model_providers.<id>.auth.cwd` | string (path) | 作業ディレクトリ |
+
+> **Claude Code の `apiKeyHelper` に相当する機構**。Claude 側は `apiKeyHelper` 単体だが、Codex は `command` / `args` / `cwd` / タイムアウト / 更新間隔まで分離して指定する。信頼フォルダのファイルがコマンドを実行しうる点（Claude 側 §4.4 の警告）は Codex の `auth.command` にも同じく当てはまる。
+
+**ゲートウェイ OAuth（ブラウザなし環境を含む）**
+
+| キー | 型 | 説明 |
+|:--|:--|:--|
+| `model_providers.<id>.gateway_oauth.device_authorization_url` | string | **SSH 越し / ブラウザのない端末**からゲートウェイにサインインするデバイス認可エンドポイント |
+| `model_providers.<id>.gateway_oauth.credential_export` | table | **コマンドを資格情報ソースにする**。`command`（アクセストークンを1つ印字）＋任意の `args` / `timeout_ms`（既定 `30000`）。この表を使うときは OAuth クライアント ID / エンドポイント設定を省く |
+| `model_providers.<id>.gateway_oauth.openai_delivery` | table | （一次リファレンスに説明文なし） |
+
+**トランスポートとリトライ**
+
+| キー | 型 | 既定 | 説明 |
+|:--|:--|:--|:--|
+| `model_providers.<id>.query_params` | map\<string,string> | — | リクエストに付けるクエリパラメータ |
+| `model_providers.<id>.http_headers` | map\<string,string> | — | 静的 HTTP ヘッダ |
+| `model_providers.<id>.env_http_headers` | map\<string,string> | — | **環境変数から値を埋める** HTTP ヘッダ（存在するものだけ） |
+| `model_providers.<id>.request_max_retries` | number | `4` | HTTP リクエストのリトライ回数 |
+| `model_providers.<id>.stream_max_retries` | number | `5` | SSE ストリーム中断のリトライ回数 |
+| `model_providers.<id>.stream_idle_timeout_ms` | number | `300000` | SSE アイドルタイムアウト |
+| `model_providers.<id>.supports_websockets` | boolean | — | Responses API の WebSocket トランスポート対応 |
+
+**ケイパビリティ宣言**
+
+| キー | 型 | 説明 |
+|:--|:--|:--|
+| `model_providers.<id>.capabilities.external_web_access` | boolean | **プロバイダのホスト型 Web 検索が実ウェブに出られるか**。省略でプロバイダ既定。モデル / ターン設定がさらに制限しうる |
+| `model_providers.<id>.capabilities.remote_compaction` | `unsupported` \| `v2` | **コンパクションのプロトコル**。`unsupported` はローカルコンパクション、`v2` は Responses 経由でコンパクショントリガを送る |
+| `model_providers.<id>.supports_standalone_web_search` | boolean | 独立 Web 検索エンドポイント対応の宣言（既定 `false`）。**同検索は開発中で既定オフ。プロバイダ対応の宣言だけでは有効にならない** |
+
+**組み込みプロバイダ固有**
+
+| キー | 説明 |
+|:--|:--|
+| `model_providers.gcp.base_url` | Vertex AI エンドポイントの上書き。省略時は project ID と location から組み立てる |
+| `model_providers.gcp.project_id` | **`GOOGLE_CLOUD_PROJECT` より優先** |
+| `model_providers.gcp.location` | **`GOOGLE_CLOUD_LOCATION` より優先**。既定 `global` |
+| `model_providers.gcp.credential_file` | ADC ファイルの絶対パス。**`GOOGLE_APPLICATION_CREDENTIALS` を上書きするのはプロバイダの認証コマンドに対してのみ** |
+| `model_providers.amazon-bedrock.aws.profile` | 組み込み `amazon-bedrock` プロバイダが使う AWS プロファイル名 |
+| `model_providers.amazon-bedrock.aws.region` | 同リージョン |
+
+> **管理設定側の `model_providers` はマージされない（重要）**: 管理（managed）側の `model_providers` も同じフィールドを取るが、**同一 ID のエントリはユーザー定義の該当プロバイダを「完全に置き換える」**（フィールド単位のマージをしない）。別 ID のプロバイダはそのまま残る。**管理側で1フィールドだけ上書きするつもりで書くと、ユーザー側の `base_url` や認証設定が丸ごと消える。**
+
+#### 1.4.9 未収載のまま残っているトップレベルルート（次回以降の対象）
 
 一次リファレンスのトップレベル 103 ルートのうち、本節の収載後も specs/codex/ に記述がないもの:
 
-`allow_local` / `analytics` / `application`（`.network.*` / `.storage.*`）/ `browser_use`（約20サブキー）/ `chatgpt_base_url` / `computer_use`（約15サブキー）/ `desktop.custom_file_handlers` / `in_app_browser` / `model_catalog_json` / `model_providers`（約35サブキー。Bedrock / GCP / ゲートウェイ設定）/ `notice.*` / `openai_base_url` / `tool_suggest` / `unsafe_enforce_sqlite_journal_mode`
+`allow_local` / `analytics` / `application`（`.network.*` / `.storage.*`）/ `browser_use`（約20サブキー）/ `chatgpt_base_url` / `computer_use`（約15サブキー）/ `desktop.custom_file_handlers` / `in_app_browser` / `model_catalog_json` / `notice.*` / `openai_base_url` / `tool_suggest` / `unsafe_enforce_sqlite_journal_mode`
 
-**優先度の判断**: `model_providers.*` は**エンタープライズのプロバイダ / ゲートウェイ構成に直結するので次回最優先**。`browser_use` / `computer_use` は**ハーネスが Codex にブラウザ・デスクトップ操作をさせる設計を採る場合にのみ必要**なので、採用時に深掘りする。`application` / `desktop` / `in_app_browser` / `notice` / `analytics` は**デスクトップアプリ UI 寄りでハーネス設計には効かない**と判断（この判断自体をここに記録し、以後 TODO に積み直さない）。
+**優先度の判断**: `model_providers.*` は **2026-12-21 巡回で §1.4.8 として収載済み**。`browser_use` / `computer_use` は**ハーネスが Codex にブラウザ・デスクトップ操作をさせる設計を採る場合にのみ必要**なので、採用時に深掘りする。`application` / `desktop` / `in_app_browser` / `notice` / `analytics` は**デスクトップアプリ UI 寄りでハーネス設計には効かない**と判断（この判断自体をここに記録し、以後 TODO に積み直さない）。
 
 ---
 

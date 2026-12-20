@@ -26,7 +26,7 @@
 
 - ファイル名を `CLAUDE.md` から `AGENTS.md` に変更する
 - `@path/to/import` インポート構文は Codex に存在しない。インポート先の内容を直接記述するか、AGENTS.md にまとめる
-- `.claude/rules/` のパススコープルール（YAML フロントマター `paths:`）は対応なし。AGENTS.md 本文に条件付き指示として記述する
+- `.claude/rules/` のパススコープルール（YAML フロントマター `paths:`）に**グロブ単位で対応する機構はない**が、**ディレクトリ単位なら `AGENTS.md` のネスト階層が部分的に対応する**（§3.2 の対応表を参照。2026-12-21 訂正）。glob でしか表せない条件は AGENTS.md 本文に条件付き指示として記述する
 - サイズ制限: Claude は200行目安、Codex は32 KiB（`project_doc_max_bytes` で変更可能）
 
 ### 1.2 変換ガイド: settings.json → config.toml
@@ -54,8 +54,8 @@ model_reasoning_effort = "high"
 | Managed Policy CLAUDE.md | **対応なし** | 代替: `/etc/codex/config.toml` のシステム設定で部分的に代替 |
 | Project CLAUDE.md | `AGENTS.md`（Git ルート〜CWD の各階層） | 同等。Codex もディレクトリ走査で読み込む |
 | User CLAUDE.md | `~/.codex/AGENTS.md` | 同等 |
-| `.claude/rules/*.md` | **対応なし** | 代替: AGENTS.md 内にセクション分けして記述 |
-| パススコープルール（`paths:` フロントマター） | **対応なし** | 代替: AGENTS.md 本文中に「このルールは `src/api/**` に適用」と記述 |
+| `.claude/rules/*.md`（`paths:` なし） | **`AGENTS.md`（必要なら `project_doc_fallback_filenames` で複数ファイル名）** | Codex は**1ディレクトリにつき1ファイルまで**しか取り込まないため、ルールをファイル分割する設計はそのままでは移せない。AGENTS.md 内にセクション分けして記述する。合計サイズは `project_doc_max_bytes`（既定 32 KiB）で頭打ち |
+| パススコープルール（`paths:` フロントマター） | **△ ネストした `AGENTS.md` / `AGENTS.override.md`**（ディレクトリスコープ） | **2026-12-21 訂正（従来「対応なし」としていたが、ディレクトリ単位では対応機構がある）**。ただし**発火条件が本質的に異なる**: Claude の `paths:` は **Read / Write / Edit ツールがマッチするファイルに触れたときオンデマンドで**ロードされる（glob 指定）。Codex は**セッション開始時に、プロジェクトルートから現在の作業ディレクトリまでを降りながら**各ディレクトリの `AGENTS.override.md` → `AGENTS.md` → フォールバック名の順に1ファイルずつ連結する（**CWD で決まり、ルート側が先・CWD に近い側が後で上書き**）。したがって **(1) glob（`**/*.ts` のような拡張子条件）は表現できない**、**(2) 作業中に別ディレクトリのファイルを触っても追加ロードされない**、**(3) 逆にコンパクションで消える心配はない**。`codex --cd subdir --ask-for-approval never "Show which instruction files are active."` で実際のチェーンを確認できる |
 | `AGENTS.override.md` | Claude に対応なし → **Codex 固有** | Codex のみの機能。override が必要な場合は Codex のみに設定 |
 | `claudeMdExcludes` | **対応なし** | 代替: ディレクトリ構成で回避 |
 

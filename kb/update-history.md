@@ -1,5 +1,95 @@
 # harness-harness 更新履歴
 
+## 2026-12-21 — 公式ドキュメント巡回
+
+### 巡回の前提
+
+前回巡回（2026-12-20）からの差分巡回。取得 229 URL（新規追加ゼロ）。**未突合が 131 件＝100 件超だったため、スキルの数値ルールに従い新規追加をゼロにして消化に専念した回**。`.md` ページで実変更があったのは9件、HTML ノイズ群のハッシュ変動が 13 件、無変更 207 件。
+
+**索引突合**: Claude 側 `llms.txt`（238 ページ）・Codex 側 `learn.chatgpt.com/llms.txt`（210 ページ）・`agentskills.io/llms.txt`（11 ページ）を突合。**両 `llms.txt` は前回からバイト単位で同一**＝索引に新規ページなし。
+
+**バージョン**: Claude Code **v2.1.353 のまま**（changelog ページもバイト単位で同一）、Codex **安定版 0.179.0 のまま**（プレリリースも 0.180.0-alpha.8 から進まず）。**新リリースなしの回**。
+
+### 今回の最大の発見: 前回導入した `excluded` 機構が一度も動いていなかった
+
+前回巡回は「未追跡 291 件を毎回トリアージし直す問題」を `excluded`（パターン＋理由）で構造的に解決したと記録した。**しかし今回それを実行したところ、248 件の未追跡が 248 件のまま素通りした（1件も除外されなかった）。**
+
+原因は2つで、どちらも**書式とコードの不一致**:
+
+1. 記録されたパターンは `code.claude.com/docs/en/...` と **`https://` を省いた形**なのに、スキルに載っていた判定コードは**完全 URL に対して `fnmatch`** していた
+2. パターンは `{amazon-bedrock,google-vertex-ai,...}` という**ブレース展開**を使っているが、**`fnmatch` はブレース展開を解釈しない**
+
+> **学び: 「構造で担保した」と記録した仕組みは、次の回に実際に動かして検算するまで担保されていない。** 前回の反省は「散文の TODO は機能しないからデータ構造にする」だったが、**データ構造にしても、それを読むコードが散文（スキルに貼られた bash/python スニペット）のままなら同じことが起きる**。`reconciled` フラグが機能したのは判定が1行（`status == changed or not reconciled`）で書き間違えようがなかったからで、`excluded` は判定が複雑だったので壊れた。
+>
+> → **判定ロジックをリポジトリ内の実行可能なスクリプト `scripts/patrol-triage.py` に移し、`selftest` サブコマンドを付けた**。既知の除外対象サンプル6件が実際に除外されるかを毎回検証する。スキルにスニペットを貼る方式はやめる。
+
+修正後、**未追跡 248 件 → 10 件**になった（さらに今回のトリアージで agent-sdk の実装者向け 21 ページ等を `excluded` に追加）。残る 10 件は `agentskills.io` のスキル作成ガイド5ページ＋`client-implementation` 1ページ、`agent-sdk` の `agent-loop` / `configuration` / `modifying-system-prompts` / `tool-search` で、**いずれも追跡の価値はあるが、数値ルール（新規追加 ≤ 突合件数、かつ未突合 100 件超の回は新規追加ゼロ）に従って次回送り**とした。
+
+### 検出した変更
+
+**ドキュメント本文側の実質改訂（Claude Code）**: changelog に現れない仕様変更が1件あり、**ハーネス設計に直接効く**。
+
+1. **（最重要）パススコープルールの発火条件が明確化された** — `memory` ページに **「Claude が `sed -i` のようなシェルコマンドで対象ファイルを変更した場合、パススコープルールはロードされない」** という一文が追加。あわせて `claude-directory` / `glossary` / `large-codebases` / `context-window` の4ページで、従来の「Claude がマッチするファイルを読み書き・編集したとき」が「**オンデマンドで（Read / Write / Edit ツールを使ったときなど）**」に統一された。**トリガは「ファイルが変わったこと」ではなく「Read / Write / Edit ツールが呼ばれたこと」**であり、`sed` / `awk` / パッチ適用スクリプトでコードを書き換える運用では**規約ルールが一度もロードされないままコードが書き換わる**。`context-window` はコンパクション対策の推奨も「プロジェクトルートの `.claude/rules/`（`paths:` なし）かプロジェクトルートの `CLAUDE.md`」に改訂
+2. **`claude-projects` に「Move a local session from the desktop app」節が新設** — デスクトップアプリのローカルセッションをプロジェクトのスレッドとして移動できるようになった（従来の「自分のマシンで始めたセッションはプロジェクトに追加できない」の一文は削除）。**移動後はプロジェクトのスレッドになるため `.claude/settings.json` の権限ルール・hooks・`env` が効かなくなる**
+3. **`chrome` の bypass permissions モードの但し書き削除** — 「auto モードが使えないセッションでは確認しうる」→「ほとんどのブラウザ操作を確認なしに実行できる」
+4. **`remote-control` の Require trusted devices が再構成** — **実行中セッションが Remote Control から切断されうる**（`Trusted devices now required`）ことが明記
+
+**Codex**: `.md` で実変更があったのは `codex-manual.md` 1件のみ。MCP コンポーネント / アプリの「Tool results」節で、**ツール結果の `content` が `string または Content[]`（任意）から `ContentBlock[]`（必須。無いときは `[]`）に改められた**。Codex 向け MCP サーバーを自作するハーネスは、`content` 省略の実装が仕様違反になる。
+
+### 積み残し TODO の決着（3件とも3回以上積まれていたもの）
+
+- **（決着）`model_providers.*` の収載**（前回の最優先 TODO） → `specs/codex/configuration.md` **§1.4.8 として 35 キーを新規収載**。接続 / モデル探索・認証4方式（`auth.command` は Claude の `apiKeyHelper` 相当だが `args` / `cwd` / タイムアウト / 更新間隔まで分離）・**ブラウザなし環境向けゲートウェイ OAuth**・トランスポートとリトライ・ケイパビリティ宣言・Bedrock / GCP 固有キー。**最重要の落とし穴として、管理設定側の `model_providers` は同一 ID のユーザー定義を「フィールド単位でマージせず丸ごと置き換える」**ことを明記（1フィールドだけ上書きするつもりで書くと `base_url` や認証設定が消える）
+- **（決着）`specs/codex/commands.md` と `reference/commands.md` / `developer-commands.md` の突合**（3回持ち越し） → **未収載 29 コマンドを §1.7 として収載**。ハーネスに効くのは `/hooks` / `/skills` / `/subagents` / `/agents` / `/memories` / **`/approve`（自動レビュー拒否の1回リトライ承認）** / `/worktree` / `/presets` / `/warnings` / `/setup-default-sandbox`。**既収載の `/agent` は公式一次リファレンスでは `/subagents` が正式名**であることも明記
+- **（決着）未突合ページの消化** → **18 件を突合済みにし、新規追加をゼロに抑えたことで未突合が 131 → 121 件と初めて減少に転じた**
+
+### 「対応なし」の検査（前回導入した必須手順）
+
+今回取得した領域（プロバイダ / ゲートウェイ、ルールとメモリ、設定ディレクトリ）に絞って `mapping/` の未検証主張を突き合わせ、**4件の誤りを訂正した**。うち**3件は `specs/` 内で裏が取れた＝外部取得が不要だった**（前回の「まず specs 内で裏を取る」手順が機能した）。
+
+| 箇所 | 従来の記述 | 実際 |
+|:--|:--|:--|
+| `mapping/codex-to-claude.md` 環境変数表 | `CODEX_HOME` → **「`~/.claude/` 固定。Claude はホームディレクトリ変更不可」** | **`CLAUDE_CONFIG_DIR` が存在する**。specs/claude/configuration.md は §1.1 / §4.3 で詳細に扱っており（v2.1.347 の破壊的変更まで記載）、**自リポジトリ内で矛盾していた** |
+| 同上 | `OPENROUTER_API_KEY` 等 → **「対応なし。Claude は Anthropic API / Bedrock / Vertex のみ」** | **Claude Code は LLM ゲートウェイ経由の接続を正式サポート**（`ANTHROPIC_BASE_URL` ＋ `ANTHROPIC_AUTH_TOKEN` / `apiKeyHelper`、`CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY`、`inferenceIdpOidc`）。プロバイダも **Microsoft Foundry** を含む。これも specs 内に根拠があった |
+| 同上 | `DEBUG` → **「デバッグモード環境変数なし。`/debug` スキルを使用」** | 環境変数がない点は正しいが、正しい代替は **`claude --debug` フラグ**（設定の破棄警告・ルールのパースエラー等はこれで出る） |
+| `mapping/claude-to-codex.md` §3.2 ほか3箇所 | パススコープルール（`paths:`）→ **「対応なし」** | **ディレクトリ単位なら `AGENTS.md` / `AGENTS.override.md` のネスト階層が部分対応する**。ただし**発火条件が本質的に異なる**: Codex は**セッション開始時にプロジェクトルートから CWD まで降りながら各ディレクトリ1ファイルずつ連結**（CWD で決まる）。したがって glob は表現できず、作業中に別ディレクトリを触っても追加ロードされない一方、**コンパクションで消える心配はない** |
+
+> **なぜ `CODEX_HOME` の誤りが残り続けたか**: この行は「プロバイダが異なる」「クラウドプロバイダー経由」といった**当たり障りのない注記が並ぶ表の中**にあり、`CLAUDE_CONFIG_DIR` は specs 側で**別の文脈（v2.1.347 の破壊的変更）として厚く書かれていた**ため、両者が突き合わされなかった。**「対応なし」だけでなく「〜は変更不可」「〜のみサポート」という断定形も同じ検査対象にすべき**。
+
+### その他の収載
+
+- **`checkpointing` ページを突合し、チェックポイントの制約5件を `specs/claude/best-practices.md` §2.6 に収載** — 既収載は「Bash 経由の変更は復元されない」のみだった。追加したのは **(1) サブエージェントの編集はフォアグラウンドの `context: fork` スキルしか復元されない**（**既定は `background: true` なのでほとんどのフォークは対象外**。バックグラウンドの `/code-review --fix` も同様）、**(2) シンボリックリンク / ハードリンクのパスはスキップされる**（**`.claude/rules/` を `ln -s` で共有する公式パターンがそのまま該当する**。スキップ先は `~/.claude/debug/<session-id>.txt`）、**(3) 他セッション / 手編集の変更が巻き添えで破棄されうる**（agent-teams・並列 worktree 運用で危険）、**(4) ターン途中送信メッセージは自身のチェックポイントを持たない**
+  - **なお (1) の Bash 制約は、今回の最重要発見（`paths:` ルールが Bash 変更で発火しない）と同根**。**「Bash でファイルを編集する」設計は、ルールの適用とロールバックの安全網を同時に失う**という形で `specs/claude/configuration.md` §4.2 と相互参照させた
+- **`server-managed-settings` ページを突合し、キー単位の例外の詳細を `specs/claude/configuration.md` に追記** — **`policyHelper` 導入時は横断チェックがその出力しか読まなくなる**、**`env` のテレメトリ単位**（`OTEL_EXPORTER_OTLP_*` / `OTEL_LOG_*` 等は一括で最上位ソースに従い、`otelHeadersHelper` を配信するが選択されなかったソースは**1つも寄与しないまま下位の穴埋めもブロックする**＝テレメトリが無言で止まる典型）、**マシンの `apiKeyHelper` が無効化されプロンプトが拒否される条件**（v2.1.314+）、`allowedProviders` の合成
+
+### Phase 3.5（スキルエコシステム）
+
+`kb/skills/_index.md` の `last_patrol` が 2026-12-20 で7日以内のためスキップ。参考までに今回取得した GitHub API では `anthropics/skills` が 209.8K → 210.2K stars、`openai/codex-plugin-cc` は 36.0K stars・`pushed_at` 2026-07-08 で**いずれも実質変化なし**。
+
+### 更新ファイル
+
+- `scripts/patrol-triage.py` — **新規**。索引突合・`excluded` 判定・Phase 2 対象決定を実行可能にした。`selftest` で除外パターンの書式を検算する
+- `specs/claude/configuration.md` — **§4.2 にパススコープルールのシェルコマンド非発火とコンパクション消失を収載**、§2.3 managed ソース合成に**キー単位例外の詳細**を追記、クラウド設定節に**ローカルセッションのプロジェクト移動**を収載
+- `specs/claude/best-practices.md` — **§2.6 にチェックポイントの制約5件の表を新規収載**
+- `specs/claude/changelog.md` — 2026-12-21 巡回記録（新リリースなし。本文改訂4点）
+- `specs/codex/configuration.md` — **§1.4.8 に `model_providers.*` 35 キーを新規収載**（§1.4.9 に繰り下げた未収載ルート一覧から当該行を削除）
+- `specs/codex/commands.md` — **§1.7 に未収載スラッシュコマンド 29 件を新規収載**
+- `specs/codex/changelog.md` — 2026-12-21 巡回記録（安定版据え置き。`codex-manual.md` の MCP `content` 必須化）
+- `mapping/codex-to-claude.md` — **環境変数表の誤り3件を訂正**（`CODEX_HOME` / `OPENROUTER_API_KEY` / `DEBUG`）
+- `mapping/claude-to-codex.md` — **パススコープルール「対応なし」を訂正**（ネスト `AGENTS.md` による部分対応と発火条件の差異）
+- `.patrol-cache/url-metadata.json` — `excluded` に4グループ追加＋パターン書式の注記、`reconciled` 18 件を更新、ハッシュ更新
+- `kb/update-history.md` — 本エントリ
+
+### 次回以降の TODO
+
+1. **（最優先）未突合 121 件の消化を続ける** — 今回初めて減少に転じた（131 → 121）。**新規追加 ≤ 突合件数のルールを守れば単調に減る**。Claude 側は `agents.md` / `how-claude-code-works.md` / `sandbox-environments.md` / `claude-ship.md` / `plugins/*`（約 25 ページ）、Codex 側は `agent-configuration/subagents.md` / `app-server.md` 以外の `enterprise/*` 3ページが優先
+2. **未追跡 10 件の追跡対象化** — 未突合が 100 件を切ったら `agentskills.io` のスキル作成ガイド5ページ（`best-practices` / `evaluating-skills` / `optimizing-descriptions` / `quickstart` / `using-scripts`）と `agent-sdk` の `agent-loop` / `configuration` / `modifying-system-prompts` / `tool-search` を追加する。**スキル作成ガイドは `kb/skills/` の充実に直結する**
+3. **「〜は変更不可」「〜のみサポート」という断定形も検査対象に加える** — 今回の `CODEX_HOME` の誤りは「対応なし」でも「〜固有」でもない断定形だったため、前回入れた `grep -n "対応なし\|固有"` では引っかからなかった。検査パターンの拡張が要る
+4. **`changelog` 先行注記の本文収載確認** — `pluginRedirects` / `sandbox.network.allowLocalPorts` / `OTEL_LOG_TOOL_NAMES` / `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` の4件は前回時点で changelog のみ。**今回は Claude 側に新リリースがなく本文も該当ページが無変更だったため確認を見送った**。次回 `grep -rl` で確認する
+5. **`cc-plugin-plan` mod とサイドバー計画の実挙動確認**（前回からの持ち越し）
+6. **2027-01〜02 の期限が集中している点の棚卸し** — advisor 停止（1/5・1/20）、MCP スキル既定オン（1/21）、ネイティブインストールのバージョン固定（1/6）、auto モード大変更（2/16）。**残り2週間を切るので、テンプレート / 既存ハーネスへの影響を洗い出す専用の回を設ける**
+
+---
+
 ## 2026-12-20 — 巡回の自己評価と patrol-docs スキルへの反映
 
 `logs/evaluations/2026-12-20-patrol-docs-feedback.md` に自己評価を記録し、`.claude/skills/patrol-docs/SKILL.md` に反映した。

@@ -176,6 +176,15 @@ managed 階層は単一ではなく、上から **server-managed settings → MD
 - **全 admin ソースを横断して読むキー**には `env` に加え、v2.1.267 で **`maxEffortLevel`（どの admin ソースであれ最も低いキャップが適用される）** が加わった。開発者が自分の設定や `--settings` でさらに低いキャップを置いた場合はそちらが適用され、**どのソースからもキャップを緩めることはできない**
 - `forceLoginGatewayUrl`・`gatewayInternalNetworks`（v2.1.268+）と `forceLoginMethod: "gateway"` は**マシン上の managed ソースからのみ読まれ、server-managed settings に書かれていても無視される**（マシン側の値は server-managed settings が併存していても有効）
 
+**キー単位の例外の詳細（2026-12-21 巡回で `server-managed-settings` ページを突合して追記）**
+
+- **`policyHelper` が managed 設定を供給している場合、横断チェックが読むソースはその出力だけになる**（例外は `forceRemoteSettingsRefresh` で、これは起動時に admin ソースから直接読まれる）。**ロック系キーを MDM / managed ファイル側にも置いている構成は、`policyHelper` 導入で無効化されうる**
+- **`env` の「テレメトリ単位」**: `OTEL_EXPORTER_OTLP_*`（エクスポータ）・`OTEL_LOG_*`（内容キャプチャのトグル）・`OTEL_LOGS_EXPORTER`・`ENABLE_BETA_TRACING_DETAILED` / `BETA_TRACING_ENDPOINT` は**変数単位ではなく一括で、いずれか1つでも設定した最上位ソースに従う**。`otelHeadersHelper`（資格情報キー）を配信するソースもこの単位を占有するが、**変数が実際に効くのは自分が選択ソースのときだけ** — 選択されなかったソースは**1つも寄与しないまま下位ソースの穴埋めもブロックする**。結果として**エクスポータのエンドポイントと資格情報が別ソースから組み合わさることは決してない**（テレメトリが無言で止まる典型パターン）
+- **資格情報とペアのルーティング変数**: `apiKeyHelper` / `otelHeadersHelper` のような「選択ソースのみ有効」な資格情報キーとペアで置かれたルーティング変数は、**そのソースがスロットを取ったときだけ**寄与する
+- **`allowedProviders`**: マシン上のリストと server-managed のリストは**合成される**（v2.1.285+）
+- **一次サインインキー** `forceLoginOrgUUID` と `forceLoginMethod` の `"claudeai"` / `"console"` は例外扱い。**全クライアントが v2.1.299 以降になるまでは MDM / managed ファイルと server-managed の両方に置く**
+- **マシンの `apiKeyHelper` が効かなくなるケース（v2.1.314+）**: server-managed settings が選択ソースのとき、**マシンの managed ファイル / MDM の `apiKeyHelper` は無効**になる。そのうえで ①マシン側がクラウドプロバイダを有効化しているか、いずれかのソースが Anthropic 以外の API アドレスを設定しており、かつ ②server-managed 側がヘルパーも Anthropic の API アドレスも指定していない、の両方が成り立つと、**保存済み claude.ai ログインを使うセッションでプロンプトが拒否される**。解消にはヘルパーとその API アドレスを有効なままにするか、server-managed に Anthropic の API アドレスを明記するか、マシン側からヘルパーを外す
+
 #### 設定ファイルのホットリロード
 
 Claude Code は設定ファイルを監視し、変更を検知するとセッションを再起動せずに反映する（`permissions`・`hooks`・`apiKeyHelper` 等の資格情報ヘルパーを含む）。対象は user / project / local / managed。検知した設定ファイル変更ごとに [`ConfigChange` フック](https://code.claude.com/docs/en/hooks#configchange)が走る（MDM や claude.ai コンソールから届く managed 設定では走らない。それらはスケジュールに従って実行中セッションへ届く）。
@@ -547,6 +556,12 @@ Anthropic ホスト型のクラウド環境（Claude Code on the web）に **Net
 - **`/config key=value` ショートハンド**: メニューを開かず 1 オプションだけ設定できる（例: `/config verbose=true`）。なお `/config` が書き込む先はオプションにより異なる: 大半は `~/.claude/settings.json`、**Show tips** 等一部は `.claude/settings.local.json`、グローバル設定オプションは `~/.claude.json`
 - **壊れた設定ファイルの扱い（3 分類）**: ①**Settings Error** = user / project / local ファイルの JSON 不正・スキーマ拒否値。対話セッション開始時に「Claude の助けで修復 / 終了 / 壊れた設定なしで続行」のダイアログを表示。②**Settings Warning** = 個別エントリのみ不正（権限ルールの書式ミス・未知のフックイベント名等）。当該値だけスキップし残りは有効。③**Configuration error** = `~/.claude.json` がパース不能。壊れたファイルを `~/.claude/backups/.claude.json.corrupted.<timestamp>` へ複製し、手動修復かデフォルトへのリセットかを尋ねる（`-p` 実行はエラー表示して終了）。**復旧には `~/.claude/backups/` に保存される直近 5 件の `.claude.json.backup.<timestamp>`**（書き込み前に自動保存）を書き戻す。`-p` 実行はダイアログを出さず壊れたファイル・値をスキップして続行するため、設定が無視されたら `claude doctor` で確認する
 - **クラウドセッションで読まれる設定ファイルの整理**: ①[プロジェクト](https://code.claude.com/docs/en/claude-projects)内のクラウドスレッドでは、リポジトリ数に関わらず **`.claude/settings.json` の権限ルール・hooks・`env` は一切適用されない**。②プロジェクト外の単一リポジトリセッションでは clone 内の `.claude/settings.json` を読む（コミットすれば適用される）。③Anthropic ホスト環境の**複数リポジトリセッション**は clone 群の上位で起動し、各リポジトリの `.claude/settings.json` から **`enabledPlugins` と `extraKnownMarketplaces` の 2 キーのみ**読む（しかも宣言されたマーケットプレース / プラグインはクラウドセッションではロードされない）。④user / local 設定は読まれない。⑤デバイス上の `managed-settings.json` / MDM は届かず、server-managed settings（と self-hosted 環境のランナーイメージ内 managed ファイル）のみ届く。⑥claude.ai/code のブラウザでは `/config` は claude.ai の設定ページを開くだけで、設定変更は環境の環境変数（または②の形のコミット）で行う
+
+> **ローカルセッションをプロジェクトに移すとハーネス設定の適用範囲が変わる（2026-12-21 巡回で収載）**
+>
+> `claude-projects` ページに **「Move a local session from the desktop app」** 節が新設され、**デスクトップアプリのローカルセッションをプロジェクトのスレッドとして移動できる**ようになった（従来は「自分のマシンで始めたセッションはプロジェクトに追加できない」と明記されていた。その一文は削除された）。
+>
+> ハーネス観点の要点は、**移動後はローカルセッションではなくプロジェクトのスレッドになるため、上記①が適用され `.claude/settings.json` の権限ルール・hooks・`env` が一切効かなくなる**こと。移動時に運ばれるのは会話（メッセージ・返答・タイトル・フォルダパス・リモートホスト名・ツール名）と添付ファイルのみで、**ツール出力とフォルダ内のコード / テキストファイルは運ばれない**。コードを持ち込むにはブランチを push してリポジトリを追加してから移動し、移動後にブランチ名を伝える。元のセッションはアーカイブされる（スレッドやプロジェクトを消しても元は消えない）。worktree を持つセッションは先に未コミット変更の退避手順を踏む必要がある。
 - **Cowork セッションの managed settings**: Claude Desktop 上でマシン内実行される Cowork セッションは claude.ai admin コンソールから server-managed settings を**取得せず**、デバイスに配布されたポリシー（MDM / managed ファイル）を読む（組織の Claude Desktop 構成が `requireCoworkFullVmSandbox` を設定している場合を除く）
 - **managed `model` はロックではない**: managed 設定の `model` は「開始時の既定」であり、ユーザーの `--model` 等で変更できる。モデルを強制的に制限するのは `availableModels` / `deniedModels`
 
@@ -626,6 +641,16 @@ paths:
 | `src/components/*.tsx` | `src/components/` **直下のみ**の `.tsx` ファイル（サブフォルダは対象外） |
 
 ブレース展開もサポート: `"src/**/*.{ts,tsx}"`
+
+> **シェルコマンドによるファイル変更では発火しない（2026-12-21 巡回で収載。ハーネス設計上きわめて重要）**
+>
+> 公式 `memory` ページに **「Claude が `sed -i` のようなシェルコマンドで対象ファイルを変更した場合、パススコープルールはロードされない」** という一文が追加された。あわせて `claude-directory` / `glossary` / `large-codebases` / `context-window` の4ページで、従来の **「Claude がマッチするファイルを読み書き・編集したとき」** という表現が **「オンデマンドで（Read / Write / Edit ツールを使ったときなど）」** に統一された。**トリガは「ファイルが変わったこと」ではなく「Read / Write / Edit ツールが呼ばれたこと」である。**
+>
+> **影響**: `sed` / `awk` / `cat > file` / パッチ適用スクリプト等でコードを書き換えるエージェント（Bash を優先する運用、bypass permissions 前提のハーネス、整形・一括置換を伴う作業）では、**そのファイルに対する規約ルールが一度もロードされないままコードが書き換わる**。規約の遵守を `paths:` ルールに預けているハーネスは、**Bash 経由の変更に対して無防備**になる。
+>
+> **対策**: 遵守させたい規約は (1) `paths:` を外して起動時ロードのルールに置く、(2) プロジェクトルートの `CLAUDE.md` に書く、(3) `PreToolUse`/`PostToolUse` フックで Bash 側の変更を検査する、のいずれかを採る。公式も「それらの変更にもルールの指示を効かせたいなら、セッション開始時にロードされるルールに書け」と明記している。
+>
+> **コンパクションでも消える**: パススコープルールとネストした `CLAUDE.md` は**会話履歴にオンデマンドで載る**ため、**コンパクション時に他の履歴と一緒に要約されて失われうる**（`context-window` ページ）。コンパクションをまたいで効かせたい規約は、上記 (1)(2) と同じく**プロジェクトルートの `.claude/rules/`（`paths:` なし）かプロジェクトルートの `CLAUDE.md`** に置く。長いセッションでは「ロードされたから以後も効く」とは言えない。
 
 **frontmatter の解釈（2026-11-12 巡回で反映）**: rule の frontmatter で Claude Code が読むのは `paths` のみで、他のフィールドはエラーなく無視される。`---` 間の YAML がパースできない場合は frontmatter 全体を無視し、`paths` なしの rule としてロードされる（パースエラーは `claude --debug` で確認）。
 

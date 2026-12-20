@@ -84,7 +84,56 @@
 | `/logout` | `/logout` | 現在のセッションの認証情報をクリア |
 | `/exit` / `/quit` | `/exit` | CLI セッションを終了 |
 
-> 公式ドキュメント: [Slash Commands](https://developers.openai.com/codex/cli/slash-commands)
+### 1.7 一次リファレンス突合で判明した未収載コマンド（2026-12-21 巡回で新規収載）
+
+`reference/commands.md` と `developer-commands.md` を突合したところ、**29 コマンドが未収載**だった（3 回続けて TODO に積まれていた項目の決着）。ハーネス設計に効く順に示す。
+
+**ハーネス設計に直結**
+
+| コマンド | 説明 | Claude Code 側の対応 |
+|:--|:--|:--|
+| `/hooks` | **ライフサイクルフックの一覧と管理** | `/hooks` |
+| `/skills` | スキルの一覧と実行 | `/skills`（スキル一覧は `/` メニュー） |
+| `/subagents` | **アクティブなサブエージェントスレッドの切り替え**（既収載の `/agent` と同義系。公式表記はこちら） | `/agents` |
+| `/agents` | **エージェントコマンドセンターを開く** | `/agents` |
+| `/memories` | **メモリの利用と生成の設定**（`memories.*` キー群。specs/codex/configuration.md §1.4.5） | `/memory` |
+| `/approve` | **直近の自動レビュー拒否に対して1回だけリトライを承認する**（`auto_review`。§1.4.2） | 相当なし（auto モードの確認プロンプト） |
+| `/worktree` | **管理された Git worktree でチャットを開始 / 継続** | `EnterWorktree` ツール |
+| `/presets` | **プロンプトやスラッシュコマンドを保存して再実行** | カスタムスラッシュコマンド（`.claude/commands/`） |
+| `/warnings` | 保持された警告と診断の確認 | `claude doctor` / `/status` |
+| `/setup-default-sandbox` | **昇格エージェントサンドボックスのセットアップ（Windows 限定）** | `/sandbox`（§5） |
+
+**セッション・実行先の制御**
+
+| コマンド | 説明 |
+|:--|:--|
+| `/cloud` | クラウド実行が使える場合にチャットをクラウドで走らせる |
+| `/local` | チャットをローカルワークスペースで走らせる |
+| `/cloud-environment` | チャットに使うクラウド環境を選択 |
+| `/project` | 新規チャットのプロジェクトを選択 |
+| `/rename` | 現在のチャットの名前を変更 |
+| `/recap` | 現在の会話の要約を生成 |
+| `/btw` | **サイドチャットを開く**（Claude Code の `/btw` と同名・同趣旨） |
+| `/stop` | **バックグラウンドターミナルを全停止** |
+| `/clean` | （`reference/commands.md` 掲載） |
+| `/reasoning` | 現在のチャットの reasoning effort を選択 |
+
+**IDE 連携・UI**
+
+| コマンド | 説明 |
+|:--|:--|
+| `/ide` | 開いているファイル・選択範囲など IDE コンテキストを取り込む |
+| `/ide-context` | **IDE コンテキストの自動取り込みをオン / オフ** |
+| `/keymap` | TUI キーバインドの再割り当て（`tui.keymap`。§1.3 参照） |
+| `/vim` | コンポーザの Vim モード切り替え |
+| `/theme` | シンタックスハイライトのテーマ選択 |
+| `/raw` | raw スクロールバックモードの切り替え |
+| `/daybreak` | アカウントとモデルが対象のとき Daybreak を切り替え |
+| `/pet` / `/pets` | ターミナルペットの選択 / 非表示 |
+
+> **`/agent` と `/subagents` の関係**: 既収載の §1.6 `/agent` は公式一次リファレンスでは `/subagents` として記載されている。ハーネスのドキュメントやスクリプトで参照する場合は `/subagents` を正とし、`/agent` は旧名または別名として扱う。
+
+> 公式ドキュメント: [Slash Commands](https://developers.openai.com/codex/cli/slash-commands) / [Commands reference](https://learn.chatgpt.com/docs/reference/commands) / [Developer commands](https://learn.chatgpt.com/docs/developer-commands)
 
 ---
 
