@@ -387,8 +387,8 @@ Codex 自体を外部エージェントから呼べるサーバーとして起�
 |:--|:--|:--|
 | `OPENAI_API_KEY` | `ANTHROPIC_API_KEY` | プロバイダーが異なる |
 | `AZURE_OPENAI_API_KEY` | `CLAUDE_CODE_USE_BEDROCK` / `CLAUDE_CODE_USE_VERTEX` | クラウドプロバイダー経由 |
-| `CODEX_HOME` | `~/.claude/` (固定) | Claude はホームディレクトリ変更不可 |
+| `CODEX_HOME` | **`CLAUDE_CONFIG_DIR`** | **2026-12-21 訂正（従来「`~/.claude/` 固定。変更不可」としていたが誤り）**: Claude Code にも設定ディレクトリを移す環境変数がある。ただし **v2.1.347 の破壊的変更で、設定時は `~/.claude` の指示（CLAUDE.md・`rules/`）が読み込まれなくなる**（specs/claude/configuration.md §1.1 / §4.3）。移行時は `$CLAUDE_CONFIG_DIR/CLAUDE.md` に `@~/.claude/CLAUDE.md` を書くか、`rules` フォルダをシンボリックリンクにする |
 | `CODEX_DISABLE_PROJECT_DOC` | **対応なし** | Claude に CLAUDE.md 無効化の環境変数なし。`claudeMdExcludes` で除外 |
 | `CODEX_QUIET_MODE` | `claude -p` | 非対話モードで静かに実行 |
-| `DEBUG` | **対応なし** | Claude にデバッグモード環境変数なし。`/debug` スキルを使用 |
-| `OPENROUTER_API_KEY` 等 | **対応なし** | Claude は Anthropic API / Bedrock / Vertex のみサポート |
+| `DEBUG` | **`claude --debug` フラグ**（環境変数は対応なし） | 2026-12-21 確認: 環境変数での指定は specs 範囲に存在しない。設定の破棄警告・ルールのパースエラー・`/rename` の失敗原因などは `--debug` で出力される |
+| `OPENROUTER_API_KEY` 等（サードパーティゲートウェイ） | **`ANTHROPIC_BASE_URL` ＋ `ANTHROPIC_AUTH_TOKEN` / `apiKeyHelper`** | **2026-12-21 訂正（従来「対応なし。Anthropic API / Bedrock / Vertex のみ」としていたが誤り）**: Claude Code は **LLM ゲートウェイ経由の接続を正式サポート**する（`CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY` でゲートウェイの `/v1/models` 探索、`inferenceIdpOidc` で `apiKeyHelper` なしの自社 IdP サインイン）。プロバイダも **Microsoft Foundry** を含む。**なお v2.1.353 以降、`ANTHROPIC_AUTH_TOKEN` ＋ カスタム `ANTHROPIC_BASE_URL` の組み合わせでは `x-api-key` が自動で付かなくなった**（プロキシが 401 を返す場合は `ANTHROPIC_API_KEY` / `apiKeyHelper` / カスタムヘッダのいずれかを設定する）。Codex 側の対応は `model_providers.*`（specs/codex/configuration.md §1.4.8） |
