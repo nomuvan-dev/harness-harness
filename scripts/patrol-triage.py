@@ -9,14 +9,24 @@ patrol-docs スキルの散文手順を実行可能にしたもの。スキル�
 
   python3 scripts/patrol-triage.py untracked <index_urls.txt>
   python3 scripts/patrol-triage.py targets
+  python3 scripts/patrol-triage.py claims [keyword ...]
   python3 scripts/patrol-triage.py selftest
 """
 import fnmatch
+import glob
+import io
 import json
+import os
 import re
 import sys
 
 META = ".patrol-cache/url-metadata.json"
+
+# mapping/ の「未検証の断定」を拾うパターン。2026-12-20 に「対応なし|固有」で
+# 導入し、2026-12-21 に断定形（変更不可 / のみ / できない / 固定）へ拡張した。
+CLAIM_RE = re.compile(
+    r"対応なし|相当なし|機能なし|設定なし|概念なし|固有|変更不可"
+    r"|のみサポート|のみ対応|できない|固定|不可")
 
 
 def expand_braces(p):
@@ -62,6 +72,58 @@ def excluded_reason(url, pats):
     return None
 
 
+def claim_rows(path):
+    """mapping/ の表から (主題, 行番号, 行) を返す。主題 = 表の第1セル。"""
+    out = []
+    for i, line in enumerate(io.open(path, encoding="utf-8"), 1):
+        if not line.startswith("|") or not CLAIM_RE.search(line):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) < 2:
+            continue
+        subject = re.sub(r"[`*\[\]]|\(.*?\)", "", cells[0]).strip()
+        if not subject or set(subject) <= set("-: "):
+            continue
+        out.append((subject, i, line.rstrip()))
+    return out
+
+
+def claim_hits(keywords):
+    """keywords のいずれかを含む断定行を mapping/ 全ファイルから集める。"""
+    kw = [k.lower() for k in keywords]
+    hits = []
+    for f in sorted(glob.glob("mapping/*.md")):
+        for subject, ln, line in claim_rows(f):
+            hay = line.lower()
+            if not kw or any(k in hay for k in kw):
+                hits.append((f, ln, subject, line))
+    return hits
+
+
+def claims(keywords):
+    """ある主題についての「断定」を mapping/ 横断で並べる。
+
+    2026-12-22 巡回の反省: 2026-12-20 に「Claude に Web 検索なし」を
+    shared-concepts.md で訂正したが、codex-to-claude.md の同じ主張が
+    取り残され、2回の巡回を素通りした。**訂正は1ファイルで閉じない。**
+    主題の表記は3ファイルで揺れる（`[features] web_search = true` /
+    `Web 検索` / `Web検索`）ので、主題の完全一致ではなく行全体の
+    キーワード検索で突き合わせる。
+
+    使い方: ある主張を訂正する前後に、必ずその主題の語で実行する。
+      python3 scripts/patrol-triage.py claims web_search 検索
+    """
+    hits = claim_hits(keywords)
+    files = {f for f, _, _, _ in hits}
+    total = len(claim_hits([]))
+    print(f"mapping/ の断定行 {total} 件中、キーワード {list(keywords) or '（全件）'} "
+          f"に一致 {len(hits)} 件 / {len(files)} ファイル")
+    if keywords and len(files) > 1:
+        print("  → 複数ファイルに同じ主題の断定がある。1ファイルだけ直して閉じないこと。")
+    for f, ln, subject, line in hits:
+        print(f"  {f}:{ln}  {line[:200]}")
+
+
 def selftest():
     """パターン書式が実際に機能するかを検算する。0 件一致は書式ミスを疑う。"""
     meta = json.load(open(META))
@@ -80,7 +142,20 @@ def selftest():
         r = excluded_reason(s, pats)
         print(("  OK   " if r else "  MISS "), s)
         bad += r is None
-    print("selftest:", "PASS" if bad == 0 else f"FAIL ({bad} 件が除外されていない)")
+    # claims(): 複数 mapping ファイルにまたがる主張が1件も拾えないなら
+    # 抽出が壊れている（2026-12-22 巡回で追加）。
+    rows = len(claim_hits([]))
+    # 2026-12-20 に1ファイルだけ訂正して2回素通りした実例を固定する。
+    # 「検索」で複数ファイルの断定が挙がらないなら抽出が壊れている。
+    probe = claim_hits(["web_search", "検索"])
+    probe_files = {f for f, _, _, _ in probe}
+    ok = rows >= 20 and len(probe_files) >= 2
+    print(f"claims: 断定行 {rows} 件 / 回帰ケース「検索」の一致 "
+          f"{len(probe)} 件 / {len(probe_files)} ファイル "
+          f"-> {'OK' if ok else 'MISS（抽出が壊れている）'}")
+    bad += 0 if ok else 1
+
+    print("selftest:", "PASS" if bad == 0 else f"FAIL ({bad} 件)")
     return bad
 
 
@@ -88,6 +163,9 @@ def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "targets"
     if cmd == "selftest":
         sys.exit(1 if selftest() else 0)
+    if cmd == "claims":
+        claims(sys.argv[2:])
+        return
 
     meta = json.load(open(META))
     urls = meta["urls"]

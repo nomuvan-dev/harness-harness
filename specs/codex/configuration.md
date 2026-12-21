@@ -43,7 +43,7 @@ Codex CLI の設定は TOML 形式で管理される。複数レベルの設定�
 | `sandbox_mode` | string | `"workspace-write"` | サンドボックスモード（後述） |
 | `personality` | string | `"friendly"` | 応答スタイル。**0.156.0 で非推奨の `friendly` / `pragmatic` は応答スタイルを選択しなくなったことが明文化され、TUI からの personality 選択も削除された**。ハーネスでこのキーに依存した挙動を期待しないこと |
 | `service_tier` | string | - | パフォーマンス層（`flex` / `fast`） |
-| `web_search` | string | `"cached"` | Web 検索動作（`disabled` / `cached` / `live`） |
+| `web_search` | string | `"cached"` | Web 検索動作（`disabled` / `cached` / **`indexed`** / `live`）。**2026-12-22 巡回で `indexed` を追加**（§1.4 の `allowed_web_search_modes` は4値を列挙しており、本行が3値のままで自リポジトリ内が矛盾していた） |
 | `model_reasoning_effort` | string | `"high"` | 推論レベル（`minimal` 〜 `xhigh`。上位に `max` / `ultra` あり。0.149.0 で SDK からも `max` / `ultra` を選択可能に） |
 | `model_reasoning_summary` | string | `"auto"` | 推論サマリー（`auto` / `concise` / `detailed` / `none`） |
 | `log_dir` | string | - | ログ出力先ディレクトリ |
@@ -375,6 +375,78 @@ composer の一部アクションは `tui.keymap.global` のバインドにフ�
 `allow_local` / `analytics` / `application`（`.network.*` / `.storage.*`）/ `browser_use`（約20サブキー）/ `chatgpt_base_url` / `computer_use`（約15サブキー）/ `desktop.custom_file_handlers` / `in_app_browser` / `model_catalog_json` / `notice.*` / `openai_base_url` / `tool_suggest` / `unsafe_enforce_sqlite_journal_mode`
 
 **優先度の判断**: `model_providers.*` は **2026-12-21 巡回で §1.4.8 として収載済み**。`browser_use` / `computer_use` は**ハーネスが Codex にブラウザ・デスクトップ操作をさせる設計を採る場合にのみ必要**なので、採用時に深掘りする。`application` / `desktop` / `in_app_browser` / `notice` / `analytics` は**デスクトップアプリ UI 寄りでハーネス設計には効かない**と判断（この判断自体をここに記録し、以後 TODO に積み直さない）。
+
+### 1.5 サブエージェント（カスタムエージェント）— 2026-12-22 巡回で新規収載
+
+一次情報: `https://learn.chatgpt.com/docs/agent-configuration/subagents.md`
+
+> **この節は `mapping/` の誤りを3件訂正するために起こした。** 従来 `mapping/claude-to-codex.md` は「カスタムサブエージェント (`.claude/agents/`) → **対応なし**（代替: AGENTS.md に役割別セクション）」「サブエージェントのモデル指定 → **対応なし**（Codex はセッション全体で単一モデル）」と書いていたが、**いずれも誤り**。Codex には**スタンドアロン TOML ファイルによるカスタムエージェント機構があり、エージェントごとにモデルと推論努力度を指定できる**。
+
+#### 1.5.1 組み込みエージェント
+
+| 名前 | 役割 |
+|:--|:--|
+| `default` | 汎用フォールバック |
+| `worker` | 実装・修正に特化した実行型 |
+| `explorer` | 読み取り中心のコードベース探索型 |
+
+**カスタムエージェントの `name` が組み込みと一致する場合、カスタム側が優先する**（`explorer` を自前の定義で差し替えられる）。
+
+#### 1.5.2 配置場所
+
+| パス | スコープ | Claude 相当 |
+|:--|:--|:--|
+| `~/.codex/agents/*.toml` | 個人 | `~/.claude/agents/*.md` |
+| `.codex/agents/*.toml` | プロジェクト | `.claude/agents/*.md` |
+
+1ファイル1エージェント。**Codex はファイル名ではなく `name` フィールドでエージェントを識別する**（ファイル名を `name` に合わせるのは慣例にすぎない）。
+
+#### 1.5.3 カスタムエージェントファイルのスキーマ
+
+| フィールド | 型 | 必須 | 用途 |
+|:--|:--|:--:|:--|
+| `name` | string | **必須** | spawn / 参照時の名前 |
+| `description` | string | **必須** | どんなときに使うかの人間向け説明 |
+| `developer_instructions` | string | **必須** | エージェントの振る舞いを定義する中核指示 |
+| `model` / `model_reasoning_effort` / `model_reasoning_summary` / `model_verbosity` | string | 任意 | モデル挙動のカスタマイズ |
+
+**能力の削減**（`false` を設定して無効化できるキー）: `features.shell_tool` / `features.apps` / `features.plugins` / `features.memories` / `features.request_permissions_tool`。スキルは `skills.config` で個別に、バンドルスキルは `skills.bundled.enabled = false` で無効化。`skills.include_instructions = false` で自動挿入されるスキル指示ブロックを省略できる。**管理側（managed）の要件は引き続き適用される。**
+
+> **（最重要の落とし穴）カスタムエージェントファイルでは上書きできない設定がある**: **`sandbox_mode` / `approval_policy` / `model_provider` / `mcp_servers` をカスタムエージェントファイルに書いても親セッションの設定を上書きしない**。サービスティアもルートセッションの設定に従う。**MCP サーバーは親セッション側で設定しないとエージェントから使えない。**
+>
+> つまり **Codex のカスタムエージェントは「読み取り専用サンドボックスで動くレビュー専用エージェント」を作れない**。公式も「カスタムエージェントの指示で編集を避けるよう頼むことはできるが、**別個の読み取り専用サンドボックスは作られない**」と明記している。**Claude の `.claude/agents/` が `tools` でツール面を絞れるのとはここが決定的に異なる**（Claude 側の `tools: Read, Grep` 相当の隔離は Codex では**親セッションの `sandbox_mode` でしか実現できない**）。
+
+#### 1.5.4 モデルと推論努力度の解決順
+
+カスタムエージェントファイルに `model` / `model_reasoning_effort` があれば**ファイルの値が最優先**。ファイルを適用する前に、Codex は各設定を次の順に解決する:
+
+1. 明示的な spawn 時の値
+2. 対応する `[agents]` の既定値
+3. 親エージェントの値
+
+- **どちらも設定しなければ、サブエージェントは親のモデルと推論努力度を継承する。**
+- 明示 spawn 値または `[agents]` 既定が**モデルだけ**を選び努力度を伴わない場合、**そのモデルの既定努力度**が使われる。
+- **ファイルが `model` だけを設定した場合、それ以前に解決済みの努力度が保持される**。選んだモデルがその努力度に対応していない／別の値にしたいなら、ファイルに `model_reasoning_effort` も書くこと。
+
+#### 1.5.5 `[agents]` グローバル設定
+
+| キー | 型 | 既定 | 用途 |
+|:--|:--|:--|:--|
+| `agents.enabled` | boolean | `true` | マルチエージェントツールの有効 / 無効。**`false` で無効化**（旧 `features.multi_agent` の明示設定は 0.168.0+ で警告） |
+| `agents.max_concurrent_threads_per_session` | number | Codex が選択 | **同時に開けるスポーン済みエージェントスレッド数の上限**（プライマリは除く）。**旧名 `agents.max_threads` もレガシーエイリアスとして引き続き使える** |
+| `agents.default_subagent_model` | string | — | スポーンされるエージェントの既定モデル |
+| `agents.default_subagent_reasoning_effort` | string | — | スポーンされるエージェントの既定推論努力度 |
+| `agents.interrupt_message` | boolean | `true` | エージェントのターンが中断されたときに**モデルから見えるメッセージを記録**する。`false` でエージェントのコンテキストから省く |
+
+明示的な spawn 値は `default_subagent_model` / `default_subagent_reasoning_effort` を上書きする。
+
+#### 1.5.6 オーケストレーションと承認
+
+- オーケストレーション（スポーン・追加指示のルーティング・結果待ち・スレッドクローズ）は **ChatGPT / Codex 側が行う**。**多数のエージェントが走っているとき、Codex は要求された結果が全部揃うまで待ってから統合レスポンスを返す**
+- ローカル Codex（app / CLI / IDE）は**直接の要求、またはプロジェクト / スキルの指示があったとき**にエージェントをスポーンする（Web の Ultra のみ、並列作業が有用なときに**自発的に委譲**する）
+- CLI での管理は **`/subagents`** でアクティブなエージェントスレッドを切り替え・確認する。停止・ステアリング・完了スレッドのクローズは **Codex に直接頼む**
+- **承認**: サブエージェントは**親ターンの現在のサンドボックス / 承認設定を継承する**（`/permissions` や `--yolo` による変更も含む）。**対話 CLI では、メインスレッドを見ている最中に非アクティブなエージェントスレッドから承認要求が浮上しうる**。承認オーバーレイには発生元スレッドのラベルが出て、**`o` でそのスレッドを開いてから**承認・拒否・回答できる
+- **非対話フロー、または新規の承認を提示できない実行では、新しい承認を要する操作は失敗し、Codex はエラーを親ワークフローに返す**。**ハーネス観点**: `codex exec` で複数エージェントを使う設計は、**親セッション側で必要な権限を事前に全部開けておかないと、サブエージェントが承認待ちで失敗する**
 
 ---
 
