@@ -514,6 +514,8 @@ Monitor コマンドを allow / 書き換えしたい場合は matcher を Monit
 - `prompt_id`: 処理中のユーザープロンプトを識別する UUID。OpenTelemetry イベントの `prompt.id` 属性と一致し、フック出力とテレメトリを単一プロンプト単位で突合できる。最初のユーザー入力までは存在しない（2026-11-05 巡回で反映）
 - `scratchpad_dir`: セッションのスクラッチパッドディレクトリ（Claude が一時作業ファイルを置く場所）へのパス。**v2.1.257 以降**。セッションがスクラッチパッドを持たない場合や temp ディレクトリが使えない場合は**キー自体が存在しない**
 - `permission_mode`: `"default"` / `"plan"` / `"acceptEdits"` / `"auto"` / `"dontAsk"` / `"bypassPermissions"`。UI で **Manual** と表示されるモードは常に `"default"` として届く（`"manual"` にはならない）。全イベントが受け取るわけではない
+- `model` / `context_window`: **v2.1.345 以降、2026-12-22 巡回で収載**。`model` は使用中モデルの ID（`"claude-opus-4-8"` / `"claude-opus-4-6[1m]"` のように `[1m]` サフィックスも含む）。**サブエージェント内ではそのサブエージェントのモデル**。`context_window` はオブジェクトで、`context_window_size` フィールドがモデルのコンテキストウィンドウ（`200000` / `1000000` 等）。**auto-compact ウィンドウはこれより小さいことがある**。`PreToolUse` / `PostToolUse` / `PermissionRequest` / `Stop` / `SubagentStop` 等で届く
+  - **ハーネス観点**: モデル別・ウィンドウ別に挙動を変えるフック（重いチェックを Haiku のときだけ省く、1M セッションでのみ大きな出力を許す等）が、`claude --version` やモデル名の推測なしに書けるようになった。**ただし全イベントで届くとは限らない**ため、キー欠損時のフォールバックを必ず持たせること
 - `transcript_path`: トランスクリプトファイルは非同期書き込みのため、フック発火時点では現在ターンの最新メッセージを含まないことがある。現在ターンの最終応答テキストが必要なら `Stop` / `SubagentStop` の `last_assistant_message` を使う
 
 サブエージェント内では追加:

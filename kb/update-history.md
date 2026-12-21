@@ -1,5 +1,107 @@
 # harness-harness 更新履歴
 
+## 2026-12-22 — 公式ドキュメント巡回
+
+### 巡回の前提
+
+前回巡回（2026-12-21）からの差分巡回。取得 229 URL（**新規追加ゼロ**）。**新リリースのない回だが、Claude Code の公式ドキュメントは `.md` ページ 68 件が変化する大規模改訂回**だった。HTML ノイズ群のハッシュ変動 13 件、無変更 147 件。
+
+**索引突合**: Claude `llms.txt`（238 ページ）・Codex `learn.chatgpt.com/llms.txt`（210 ページ）・`agentskills.io/llms.txt`（11 ページ）。Codex と agentskills はバイト単位で同一。**Claude の `llms.txt` は3ページの説明文が縮んだだけで、索引へのページ追加・削除はなし**（うち `agent-teams` の説明から「shared tasks」が落ちたのは後述の実変更と対応している）。
+
+**バージョン**: Claude Code **v2.1.353 のまま**（changelog ページもバイト単位で同一）、Codex **安定版 0.179.0 のまま**（プレリリースは 0.180.0-alpha.8 → alpha.16 まで進行）。
+
+### Phase 0（前回導入した仕組みの検算）: `selftest` は PASS
+
+前回導入した `scripts/patrol-triage.py selftest` を冒頭で実行し **PASS**。`excluded` 差引も実際に機能し、**未追跡 248 件 → 10 件**（前回の修正が今回も効いていることを確認）。残る 10 件は前回と同じ（`agentskills.io` のスキル作成ガイド5ページ＋`client-implementation` 1ページ、`agent-sdk` の4ページ）。
+
+**数値ルールの遵守**: 未突合が 121 件（100 件超）だったため**新規追加をゼロ**にして消化に専念。結果 **未突合 121 → 96 件**（2回連続の減少。初めて 100 件を切った）。
+
+### 今回の最大の学び: 誤りの訂正は1ファイルで閉じない
+
+**2026-12-20 巡回で「Web 検索は Claude 側になし」という誤りを訂正したはずだったが、今回 `mapping/codex-to-claude.md:328` に同じ主張がそのまま残っていた。** 訂正が入ったのは `mapping/shared-concepts.md` の1行だけで、**他の2ファイルは手つかずのまま2回の巡回を素通りした**。
+
+同じ回に `mapping/claude-to-codex.md` の「Codex の `web_search` は3段階」も `shared-concepts.md` の「4段階（`indexed` を含む）」と矛盾したまま残っており、**`specs/codex/configuration.md` 自体も §1.3 で3値・§1.4 で4値と自己矛盾していた**。
+
+> **学び**: これは 2026-12-19 の反省（**「`llms.txt` 突合」を `code.claude.com` 名指しで書いたため Codex 側に同じ穴が残った**）と**まったく同じ骨格**である。あのときは外部ソースの話だったが、**今回は自分のリポジトリ内の3ファイルで同じことが起きた**。主題の表記が3ファイルで揺れる（`[features] web_search = true` / `Web 検索` / `Web検索`）ため、**人間の記憶にも `grep` の素朴な一致にも頼れない。**
+>
+> → **`scripts/patrol-triage.py` に `claims` サブコマンドを追加**した。`mapping/*.md` の断定行（102 件）を横断し、**行全体のキーワード一致**で同一主題の主張を並べる。主題セルの完全一致では**この回帰ケースを拾えなかった**（最初にそう実装して2件しか挙がらず、自分の抽出コードを疑って書き直した）。**`selftest` に回帰ケース「検索」を固定**し、複数ファイルから挙がらなければ FAIL するようにした。
+
+**さらに、この `claims` の実装でも Phase 0 の規律が1回発火した**: 最初の実装は `import io` 漏れで `selftest` が `NameError` で落ち、そこで捕まえた。**スクリプトに置いて毎回 `selftest` を走らせる方式が、スキルに貼ったスニペットより強いことの3回目の実証。**
+
+### 「対応なし」「断定形」の検査（必須手順）: 5件の誤りを訂正
+
+今回取得した領域（MCP ランタイム、サブエージェント、worktree、Bash / Windows、拒否ルール）に絞って突き合わせた。**最大の収穫は、3回以上 TODO に積まれていた `agent-configuration/subagents.md` の突合によるサブエージェント関連3件の訂正**である。
+
+| 箇所 | 従来の記述 | 実際 |
+|:--|:--|:--|
+| `mapping/claude-to-codex.md` / `shared-concepts.md` | カスタムサブエージェント (`.claude/agents/`) → **「対応なし。代替: AGENTS.md に役割別セクションを記述」** | **`~/.codex/agents/*.toml` / `.codex/agents/*.toml` がある**。必須フィールドは `name` / `description` / `developer_instructions`。**個人 / プロジェクトのスコープ分けも `.claude/agents/` と同型** |
+| 同上 | サブエージェントのモデル指定 → **「対応なし。Codex はセッション全体で単一モデル」** | **エージェントごとに `model` / `model_reasoning_effort` を指定できる**。`[agents].default_subagent_model` / `_reasoning_effort` の既定値もある。解決順は **spawn 明示値 → `[agents]` 既定 → 親継承**で、**エージェントファイルが最優先** |
+| 同上 | サブエージェント機能全体 → **「実験的機能 (`multi_agent = true`)」** | **`agents.enabled` は既定 `true` の正式機能**。`features.multi_agent` の明示設定は **0.168.0+ で警告が出る旧キー**。組み込みエージェント `default` / `worker` / `explorer` もある |
+| `mapping/codex-to-claude.md` | `[features] web_search = true` → **「対応なし。Claude Code に Web 検索機能なし」** | **`WebSearch` がある**。`specs/claude/tools.md` に3箇所書かれており**自リポジトリ内で矛盾**。**2026-12-20 に `shared-concepts.md` の同じ誤りだけ訂正して本ファイルを取り残していた** |
+| `mapping/claude-to-codex.md` | `MAX_MCP_OUTPUT_TOKENS` → **「対応なし。Codex に相当設定なし」** | **`tool_output_token_limit` が部分対応**（MCP 専用ではなく全ツール出力が対象）。これも `specs/codex/configuration.md` 内で裏が取れた |
+
+**5件のうち4件は外部取得なしで `specs/` 内の突合だけで判明した**（「まず specs 内で裏を取る」手順が3回連続で機能）。
+
+### 検出した変更（ハーネス設計に効くもの）
+
+**セキュリティに直結する2件を最優先で収載した。**
+
+1. **（最重要）auto モードでは Claude が拒否ルールを読める＝ルール文は秘匿情報ではない** — `auto-mode-config` に **「Claude can read your deny rules」** 節が新設。対象は `autoMode.hard_deny` / `soft_deny`（user / managed）と `permissions.deny`（user / project / managed）。**公式が「Claude は応答中でルールを引用しうるのでルール文にシークレットを書くな」と明記**。**managed 設定に置いても Claude からは読める**＝managed は「ユーザーが変えられない」統制であって「モデルに見えない」統制ではない。**本番ホスト名・内部 URL・バケット名を deny ルールに直書きする設計は要修正**
+2. **（最重要）MCP の v1 ランタイム廃止と「互換モード」化** — v2.1.323 以降、接続は v2 ランタイムのみ。**`MCP_SDK_GENERATION=v1` は v2 ランタイムの互換モードを意味するようになり、①全サーバーが旧ハンドシェイク、②ツール呼び出しが MCP タスクにならない、③MCP OAuth の issuer 検証をスキップ、④`localhost` 以外の平文 `http://` トークンエンドポイントを許す**。公式 WARNING は「**認可サーバーのミックスアップ攻撃中でもサインインが完了しうる／資格情報が暗号化されずに流れうる**」。**`env` ブロックに「古いサーバー対策」として置いたまま忘れると、ハーネス全体の MCP 認証が弱い状態で固定される**。判定は `claude --debug-file` の `mcp runtime arm` 行末が `(source: env_v1_compat)` か
+3. **フック共通入力に `model` / `context_window` が追加**（v2.1.345+） — モデル別・ウィンドウ別にフックの挙動を変えられるようになった。**サブエージェント内ではそのサブエージェントのモデル**。全イベントで届くわけではないのでキー欠損のフォールバックは必須
+4. **`claude -p` は終了コード 0 でもバックグラウンド作業を打ち切っていることがある** — stderr の `Background tasks still running` 行がそれ（既定 10 分の `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` に到達）。**終了コードだけで成否を判定する CI は静かに取りこぼす**。あわせて `earlier_results`（v2.1.353）の読み方が本文収載された（`jq -r '.earlier_results[]?, .result'`）
+5. **`CLAUDE_CODE_ENABLE_CFC` はプロジェクト設定で無視される** — 「チェックアウトしたリポジトリが Claude をブラウザに接続できてはならない」ため。**プロジェクト設定に書いても効かない env キーが存在する**という一般則の実例
+6. **新環境変数 `CLAUDE_CODE_DISABLE_IN_PROCESS_SHELL_READS`**（v2.1.333+） — Windows の読み取り専用 Bash コマンドは**既定でプログラムのプロセスを起動せず Claude Code 内部で処理される**。**プロセス起動を前提にした監査 / EDR には穴が開く**（`PreToolUse` フックには影響しない）
+7. **`fileCheckpointingEnabled` は対話ターミナルにしか効かない** — VS Code 拡張のチャットパネルと Desktop の Code タブでスナップショットを止めるには `CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING` 環境変数の方を使う
+8. **サブエージェント同時実行の例外が変わった** — 既定 64 / メモリ 4GB 以下 32 は**公式3ページ（`env-vars` / `sub-agents` / `agent-sdk/subagents`）すべてが追随**（2026-12-18 巡回時点では changelog 先行だった）。**`/subtask` フォークと再開サブエージェントはカウントされるがブロックされない／ワークフローエージェントとチームメイトはカウントされない**に整理
+9. **worktree の変更3件** — ①**project スコーププラグインの継承に「worktree の `.claude/settings.json` が有効化していること」という条件が付いた**（`settings.local.json` だけで運用しているリポジトリでは worktree でプラグインが落ちる）、②**`worktree.baseRef: "head"` の「サブエージェント隔離に使う」という推奨用途が削除された**、③`claude -p --worktree` でも `--restricted` 併用時は信頼チェックが要る
+10. **一発スケジュールタスクの前倒し幅が拡大** — 「`:00` / `:30` に最大 90 秒」→ **「0 / 15 / 30 / 45 分に最大 5 分」**。タイムゾーンも「ローカル」→「**Claude Code を実行するマシンまたはコンテナの**タイムゾーン」に明確化
+11. **ピン止めモデル ID のコンテキストウィンドウ既定が3分類に整理** — **「どのモデルにもマッチしない ID」は 1M 既定**（v2.1.323 より前は 200K）。ゲートウェイ独自 ID をピン止めする配備は `CLAUDE_CODE_MAX_CONTEXT_TOKENS` の明示が必須
+12. **`modelPicker.replaceBuiltInOptions` の主用途が明文化** — Bedrock / Vertex では**ピン止めより古いバージョンがピッカーに並ぶ**（プロバイダ側で有効化していないものも含む）。隠すには `options` にエイリアスとプロバイダ ID を列挙するが、**フォールバック先の ID も加えないと自動モデルフォールバックが壊れる**
+13. **Sonnet 4.6 が Pro / Max / Ultra のモデル一覧から除外（2026-12-17）** — `--model claude-sonnet-4-6` では使えるが、**user 設定の保存値が `sonnet` エイリアスに書き換えられることがある**
+14. **MCP 購読はユーザーのメッセージなしに 20 回応答すると停止する**（従来記載の「Remote Control オン時は最大 30 分」は削除）。**無人のイベント駆動運用は 20 イベントで静かに止まる**
+15. **通知ストリームの再接続しきい値（10 秒 / 3 回 / 1 時間 5 回 / 6 時間）が公式から削除**され「閉じ続けるなら約6時間待つか試行をやめることがある」だけになった。**しきい値に依存した設計は公式の保証を失った**
+16. **`claude plugin validate --profile directory`**（v2.1.305+）— ディレクトリ提出で不合格になる問題を終了コードとして出せる。JSON レポートに `directory` フィールド、eval の JSON に `pluginHookApprovals`（v2.1.327+）が追加
+17. **Code Review が `AGENTS.md` も読むようになった**（`CLAUDE.md` と同じディレクトリに置ける）
+18. **Approvals に `@claude approvals rerun <classifier>` が追加** — 分類器単体の再実行。**`bot:claude` がクラウドセッションの署名コミットにマッチしうる**旨と、**「書き込み権限がある者は誰でもクラウドセッションに任意のコードをコミットさせられ、それが `bot:claude` にマッチする。Approvals は誰のクラウドセッションかを判別できない」という公式 WARNING** が付いた
+19. **`agent-teams` の共有タスクリストが「Task ツールを持つエージェント」限定に** — `llms.txt` の説明文からも「shared tasks」が落ちた。「タスク要求はファイルロックで競合を防ぐ」の一文も削除
+
+**Codex 側**: `.md` の実変更は `codex-manual.md` の1件のみで、内容は ChatGPT Enterprise の「Unified Chat and Work (Beta)」管理手順と iPhone 向け dots プラグイン名の変更。**Codex CLI のハーネス設計には効かない**ため specs/codex への反映なし（収載しない判断を changelog に明記して以後再掲しない）。
+
+### 積み残し TODO の決着
+
+- **（決着）TODO 4「changelog 先行注記の本文収載確認」** — **前回は「Claude に新リリースがなく該当ページも無変更」として確認を見送った**が、今回は `settings-reference` / `env-vars` / `sandbox-reference` / `plugins/loading` がいずれも変化した回なので `grep` で検査した。結果 **`pluginRedirects` / `sandbox.network.allowLocalPorts` / `OTEL_LOG_TOOL_NAMES` / `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` の4件とも依然として本文未収載**＝注記は正しいまま維持。**「見送った」ではなく「検査して据え置いた」という状態にできた**
+- **（決着）TODO 1 の Codex 側優先ページ `agent-configuration/subagents.md`** — 突合して `specs/codex/configuration.md` §1.5 を新規収載し、`mapping/` の誤り3件を訂正した（上記）
+- **（部分消化）TODO 1「未突合の消化」** — 69 ページを突合済みにし、**未突合 121 → 96 件**。**初めて 100 件を切ったので、次回は TODO 2（未追跡 10 件の追跡対象化）を解禁できる**
+- **（決着）TODO 3「断定形も検査対象に」** — 前回スキルに反映済み。今回その拡張パターンが実際に5件の誤りを捕まえた
+
+### 更新ファイル
+
+- `scripts/patrol-triage.py` — **`claims` サブコマンドを追加**（`mapping/*.md` の断定行をキーワードで横断検索）。`selftest` に**回帰ケース「検索」を固定**し、複数ファイルから挙がらなければ FAIL するようにした
+- `specs/claude/configuration.md` — **auto モードの拒否ルール可読性**（§2.3 `autoMode` 行）、**`fileCheckpointingEnabled` の適用範囲**、**`CLAUDE_CODE_DISABLE_IN_PROCESS_SHELL_READS` / `CLAUDE_CODE_ENABLE_CFC` を新規収載**、サブエージェント同時実行の例外整理、**ピン止め ID のウィンドウ既定3分類 / `modelPicker` の旧バージョン隠蔽 / Sonnet 4.6 除外**、`managed_settings.sources` テレメトリ属性、`allowedAdminConsoleOrgUUIDs` の承認スキップ条件
+- `specs/claude/mcp.md` — **v1 ランタイム廃止と互換モードを全面改訂収載**（セキュリティ上の4点の緩和と公式 WARNING、`env_v1_compat` による判定）、通知ストリームのしきい値削除、**購読の 20 回応答上限**
+- `specs/claude/hooks.md` — **共通入力に `model` / `context_window` を収載**
+- `specs/claude/best-practices.md` — **worktree の変更3件**、**スケジュールタスクの実行時刻のずれ方**（繰り返しは遅延 / 一発は前倒し、タイムゾーンの明確化）
+- `specs/claude/skills-and-commands.md` — **§6.3 にバックグラウンド作業が別ターンを起こしたときの読み方を新規収載**（`earlier_results` / `Background tasks still running` / 待機上限）
+- `specs/claude/changelog.md` — 2026-12-22 巡回記録（新リリースなし。本文改訂 16 点）
+- `specs/codex/configuration.md` — **§1.5「サブエージェント（カスタムエージェント）」を新規収載**（組み込み3種 / 配置場所 / ファイルスキーマ / 能力削減キー / 上書き不可な設定 / モデル解決順 / `[agents]` 5キー / 承認の継承）、`web_search` の値に `indexed` を追加
+- `specs/codex/changelog.md` — 2026-12-22 巡回記録（安定版据え置き。`codex-manual.md` は収載不要と判断して閉じた）
+- `mapping/claude-to-codex.md` — **サブエージェント関連3行を訂正し、ツール/権限制限・同時実行数の2行を新設**。`MAX_MCP_OUTPUT_TOKENS` と `web_search` の段階数を訂正
+- `mapping/shared-concepts.md` — **サブエージェント対照表の5行を訂正**（サポート状況 / 組み込み / カスタム定義 / モデル指定 / ツール制限）
+- `mapping/codex-to-claude.md` — **`web_search` →「Claude に Web 検索機能なし」を訂正**（2026-12-20 の訂正が本ファイルに及んでいなかった）
+- `kb/update-history.md` — 本エントリ
+
+### 次回以降の TODO
+
+1. **（最優先・解禁）未追跡 10 件を追跡対象に加える** — 未突合が 96 件と 100 件を切ったため、前回保留した `agentskills.io` のスキル作成ガイド5ページ（`best-practices` / `evaluating-skills` / `optimizing-descriptions` / `quickstart` / `using-scripts`）＋`client-implementation` と、`agent-sdk` の `agent-loop` / `configuration` / `modifying-system-prompts` / `tool-search` を追加する。**数値ルール（新規追加 ≤ 突合件数）を守ること**
+2. **未突合 96 件の消化を続ける** — Claude 側は `agents.md` / `how-claude-code-works.md` / `sandbox-environments.md` / `claude-ship.md` / `plugins/*` の残り、Codex 側は `app-server.md` 以外の `enterprise/*` 3ページが優先
+3. **`claims` を訂正作業の前後で必ず回す** — 今回追加したが、**「追加した」と「使われている」は別**（これが過去4回の反省の共通骨格）。次回は**何らかの主張を訂正する前に `claims <主題>` を実行した記録を残すこと**。回せなかったなら、それ自体が次の反省材料
+4. **`mapping/` に残る未検証の断定 100 件の棚卸し** — `claims` が断定行 102 件を機械的に列挙できるようになった。今回検査したのは今回取得領域に関わる一部のみ。**領域を決めて計画的に潰す回を設ける**
+5. **`cc-plugin-plan` mod とサイドバー計画の実挙動確認**（前回からの持ち越し）
+6. **2027-01〜02 の期限の棚卸し**（前回からの持ち越し。**残り2週間を切った**） — advisor 停止（1/5・1/20）、MCP スキル既定オン（1/21）、ネイティブインストールのバージョン固定（1/6）、auto モード大変更（2/16）。**テンプレート / 既存ハーネスへの影響を洗い出す専用の回を設ける**
+
+---
+
 ## 2026-12-21 — 巡回の自己評価と patrol-docs スキルへの反映
 
 `logs/evaluations/2026-12-21-patrol-docs-feedback.md` に自己評価を記録し、`.claude/skills/patrol-docs/SKILL.md` に反映した。

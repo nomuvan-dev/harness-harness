@@ -325,7 +325,7 @@ args = ["-y", "@playwright/mcp@latest"]
 | `[features] shell_snapshot = true` | **対応なし** | Claude にシェルスナップショット概念なし |
 | `[features] smart_approvals = false` | **対応なし** | Claude にガーディアンレビュアー概念なし |
 | `[features] multi_agent = true` | デフォルト有効 | Claude はサブエージェントがデフォルト利用可能 |
-| `[features] web_search = true` | **対応なし** | Claude Code に Web 検索機能なし（MCP で代替可能） |
+| `[features] web_search = true` | **`WebSearch` ツール** | **2026-12-22 訂正（従来「対応なし。Claude Code に Web 検索機能なし」としていたが誤り）**: Claude Code には `WebSearch` / `WebFetch` ツールがあり、`specs/claude/tools.md` に3箇所書かれていた＝**自リポジトリ内で矛盾していた**。**2026-12-20 巡回で `shared-concepts.md` §Web 検索の同じ誤りを訂正したが、本ファイルの行が取り残されていた**。権限制御は裸の `WebSearch`（specifier 不可）と `WebFetch(domain:...)`。Bedrock では `WebSearch` 非対応 |
 | `[features] codex_hooks = true` | デフォルト有効 | Claude は Hooks がデフォルト利用可能。有効化フラグ不要 |
 | `[features] skill_mcp_dependency_install = true` | デフォルト有効 | Claude はスキル依存 MCP の自動インストールがデフォルト |
 | `codex features list` | **対応なし** | Claude に機能フラグ管理コマンドなし |

@@ -297,9 +297,11 @@ args = ["-y", "@playwright/mcp@latest"]
 
 | Claude Code | Codex CLI | 備考 |
 |:--|:--|:--|
-| ビルトインサブエージェント（Explore, Plan, Bash等） | **対応なし（実験的）** | `[features] multi_agent = true` で実験的サポート |
-| カスタムサブエージェント (`.claude/agents/`) | **対応なし** | 代替: AGENTS.md に役割別の指示セクションを記述 |
-| サブエージェントのモデル指定 | **対応なし** | Codex はセッション全体で単一モデル |
+| ビルトインサブエージェント（Explore, Plan, Bash等） | **`default` / `worker` / `explorer`** | **2026-12-22 訂正（従来「対応なし（実験的）」としていた）**: Codex にも組み込みエージェントが3種ある（汎用 / 実装特化 / 読み取り中心の探索）。`agents.enabled` は**既定で `true`**（`features.multi_agent` の明示設定は 0.168.0+ で警告が出る旧キー）。**カスタムエージェントの `name` が組み込みと一致すればカスタム側が優先** |
+| カスタムサブエージェント (`.claude/agents/`) | **`~/.codex/agents/*.toml` / `.codex/agents/*.toml`** | **2026-12-22 訂正（従来「対応なし。代替: AGENTS.md に役割別の指示セクションを記述」としていたが誤り）**: Codex にもスタンドアロン TOML によるカスタムエージェント機構がある。必須フィールドは `name` / `description` / `developer_instructions`。**個人スコープ / プロジェクトスコープの対応も `.claude/agents/` と同型**。詳細は `specs/codex/configuration.md` §1.5 |
+| サブエージェントのモデル指定 | **`model` / `model_reasoning_effort`（エージェントファイル）＋ `agents.default_subagent_model` / `agents.default_subagent_reasoning_effort`** | **2026-12-22 訂正（従来「対応なし。Codex はセッション全体で単一モデル」としていたが誤り）**: エージェントごとにモデルと推論努力度を指定できる。解決順は **spawn 時の明示値 → `[agents]` 既定 → 親の値** で、**エージェントファイルの値が最優先**。未指定なら親を継承。**`model` だけ書くと解決済みの努力度が保持される**ため、モデルがその努力度に非対応なら `model_reasoning_effort` も書くこと |
+| **サブエージェントのツール / 権限制限** | **部分対応（重要な非対称）** | **2026-12-22 追加**。Codex のエージェントファイルは **`features.shell_tool` / `features.apps` / `features.plugins` / `features.memories` / `features.request_permissions_tool` を `false` にして能力を削れる**ほか、`skills.config` / `skills.bundled.enabled` でスキルを個別に切れる。**しかし `sandbox_mode` / `approval_policy` / `model_provider` / `mcp_servers` はエージェントファイルに書いても親セッションを上書きしない**。公式は「指示で編集を避けさせることはできるが**別個の読み取り専用サンドボックスは作られない**」と明記。**Claude の `tools: Read, Grep` による読み取り専用レビュアーは Codex では再現できず、親セッションの `sandbox_mode` で担保するしかない**。また **MCP サーバーは親セッション側で設定しないとサブエージェントから使えない** |
+| **サブエージェントの同時実行数** | `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`（既定 64 / メモリ 4GB 以下は 32） | **`agents.max_concurrent_threads_per_session`**（旧名 `agents.max_threads` もエイリアスとして有効。未設定なら Codex が既定を選ぶ） | **2026-12-22 追加**。プライマリスレッドは数に含まれない |
 | サブエージェントの永続メモリ | **対応なし** | Codex のメモリはスレッド単位で、サブエージェントごとの独立メモリはない（**メモリ機構自体は存在する**。§9 参照。2026-12-20 巡回で備考を訂正） |
 | `background: true` バックグラウンド実行 | `/ps` で確認可能な実験的機能 | Codex もバックグラウンドターミナルを実験的にサポート |
 | ワークツリー隔離 (`isolation: worktree`) | **実験的サポートあり（CLI 0.154.0〜）** | Codex 0.154.0 で新規／フォークセッション用の隔離チェックアウトを作れる実験的 worktree サポートが入った。ただし実験的扱いのため、当面の既定は従来どおり別ディレクトリで `codex exec --cd <worktree>` を実行する運用。検証後に採否を判断する |
@@ -354,7 +356,7 @@ args = ["-y", "@playwright/mcp@latest"]
 | `CLAUDE_CODE_USE_BEDROCK` | `model_provider` 設定 | Codex は `model_provider` で統一管理 |
 | `CLAUDE_CODE_DISABLE_AUTO_MEMORY` | **`memories.use_memories = false` / `memories.generate_memories = false`（config.toml）** | **2026-12-20 巡回で訂正**（従来「Codex にメモリなし」としていたのは誤り）。環境変数ではなく TOML 設定。注入の停止と生成の停止が別キーに分かれている分、Codex 側のほうが粒度が細かい |
 | `MCP_TIMEOUT` | `startup_timeout_sec` / `tool_timeout_sec` | Codex は TOML 設定で個別制御 |
-| `MAX_MCP_OUTPUT_TOKENS` | **対応なし** | Codex に相当設定なし |
+| `MAX_MCP_OUTPUT_TOKENS` | **`tool_output_token_limit`（部分対応）** | **2026-12-22 訂正（従来「対応なし。Codex に相当設定なし」としていた）**: Codex の `tool_output_token_limit` は**個々のツール / 関数出力を履歴に保存する際のトークン予算**で、MCP 専用ではなく**全ツール出力が対象**。「MCP だけ絞る」はできないが「ツール出力のトークン予算を設ける」という目的は果たせる |
 
 ---
 
@@ -366,7 +368,7 @@ args = ["-y", "@playwright/mcp@latest"]
 | プラグインシステム | **対応なし** | Codex にプラグイン概念なし |
 | デスクトップアプリ連携 (`/desktop`) | `codex app`（macOS のみ） | 部分的対応 |
 | IDE連携 (`/ide`) | IDE拡張（設定共有） | Codex は IDE と設定ファイルを共有 |
-| Web検索 | `web_search` 設定 | Codex は `cached`/`live`/`disabled` の3段階 |
+| Web検索 | `web_search` 設定 | **2026-12-22 訂正**: Codex は **`disabled` / `cached` / `indexed` / `live` の4段階**（管理側の `allowed_web_search_modes` が許す値も同じ4値。`disabled` は常に許可され、空リストは実質 `disabled` のみ）。従来「3段階」としていたのは誤り |
 | `codex exec`（非対話モード） | Claude は `claude -p` | 両方ともパイプライン実行をサポート |
 | Codex Cloud | Claude にはなし → **Codex 固有** | `codex cloud` でリモートタスク実行 |
 | OpenTelemetry 監視 | Claude にはなし → **Codex 固有** | `[otel]` セクションで設定 |

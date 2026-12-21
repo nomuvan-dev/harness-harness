@@ -177,11 +177,11 @@ servers:
 
 | 概念 | Claude Code | Codex CLI | 抽象化の方針 |
 |:--|:--|:--|:--|
-| **サポート状況** | 正式機能 | 実験的機能 (`multi_agent = true`) | 成熟度が大きく異なる |
-| **ビルトインエージェント** | Explore, Plan, general-purpose, Bash | なし（実験的） | Claude が大幅にリード |
-| **カスタム定義** | `.claude/agents/*.md` | なし | Claude 固有 |
-| **モデル指定** | エージェントごとに設定可能 | 不可 | Claude 固有 |
-| **ツール制限** | `tools` / `disallowedTools` フロントマター | 不可 | Claude 固有 |
+| **サポート状況** | 正式機能 | **正式機能（`agents.enabled` は既定 `true`）** | **2026-12-22 訂正（従来「実験的機能 (`multi_agent = true`)」としていた）**。`features.multi_agent` の明示設定は 0.168.0+ で警告が出る旧キー |
+| **ビルトインエージェント** | Explore, Plan, general-purpose, Bash | **`default` / `worker` / `explorer`** | **2026-12-22 訂正（従来「なし（実験的）」としていた）**。Claude の方が種類は多いが「組み込みエージェントが無い」のは誤り |
+| **カスタム定義** | `.claude/agents/*.md` | **`~/.codex/agents/*.toml` / `.codex/agents/*.toml`** | **2026-12-22 訂正（従来「なし。Claude 固有」としていたが誤り）**。必須は `name` / `description` / `developer_instructions`。個人 / プロジェクトのスコープ分けも同型 |
+| **モデル指定** | エージェントごとに設定可能 | **エージェントごとに設定可能**（`model` / `model_reasoning_effort` ＋ `[agents]` の既定値） | **2026-12-22 訂正（従来「不可。Claude 固有」としていたが誤り）**。解決順は spawn 明示値 → `[agents]` 既定 → 親継承で、エージェントファイルが最優先 |
+| **ツール制限** | `tools` / `disallowedTools` フロントマター | **部分対応**（`features.*` の `false` 化と `skills.config`。**`sandbox_mode` / `approval_policy` / `mcp_servers` は上書き不可**） | **2026-12-22 訂正（従来「不可。Claude 固有」）**。**能力の削減はできるが、読み取り専用サンドボックスの付与はできない**のが本質的な差。Codex では親セッションの `sandbox_mode` で担保する |
 | **バックグラウンド実行** | `background: true` / `Ctrl+B` | 実験的 (`/ps`) | 両方ある程度サポート |
 | **永続メモリ** | `memory` フロントマター | なし | Claude 固有（**サブエージェント単位の**メモリ。Codex にもメモリ機構自体はあるがスレッド単位。2026-12-20 巡回で備考を明確化） |
 
