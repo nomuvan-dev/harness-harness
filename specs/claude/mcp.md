@@ -162,6 +162,10 @@ v2.1.154: `claude mcp list` / `get` の出力がパイプされた場合、未�
 - `--setting-sources` / SDK の `settingSources` でプロジェクト設定ごと除外
 - `--strict-mcp-config` で起動し `--mcp-config` で渡したサーバーのみ使う（**ロードしないプロジェクトスコープサーバーの承認待ちをスキップするのは v2.1.246 以降**。それ以前は strict セッションでも承認待ちになりバックグラウンドセッションが起動時に止まっていた）
 
+> **【セキュリティ・2026-12-23 巡回で収載】auto モードではコネクタツールを「要承認」にしていても確認なしに使われる**: `permission-modes` に「Have Claude ask before using a connector tool」節が新設され、**auto モードでは Claude がコネクタのツールを、そのツールを **Needs approval** に設定していても確認せずに呼べる**と明記された。自分で開始するクラウドセッションで確実に確認させるには、[コネクタ設定](https://claude.ai/customize/connectors)側でそのツールを **Always ask** にする（設定可能な場合）。**Claude Code 側の権限設定ではなくコネクタ側の設定で止める**という点が重要で、ハーネスの `permissions` だけで統制できると考えないこと。
+>
+> あわせて、**`ask` に設定したツールは[クラウドスケジュールタスク](https://code.claude.com/docs/en/routines.md)の実行中、承認を待たずに「そのツール抜きで」実行されうる**（2026-12-23 巡回で収載）。無人実行でツールが暗黙にスキップされるため、**そのツールが必須の手順をスケジュールタスクに載せる場合は `ask` ではなく `allow` にする**こと。
+
 **Anthropic ホスト型コネクタ**: Microsoft 365 / Gmail / Google Calendar 等は claude.ai が登録したリダイレクト URL しか受け付けないため、Claude Code からのローカル OAuth に非対応。`claude mcp add` や `.mcp.json` で追加したサーバーがこれらを指す場合、`/mcp` や `claude mcp login` でのサインインは `is Anthropic-hosted and doesn't support local OAuth` を返す。`claude mcp remove <name>` で自前エントリを消し、[claude.ai/customize/connectors](https://claude.ai/customize/connectors) で接続すると Claude Code に自動的に現れる。
 
 セッション内 `/mcp` コマンド: v2.1.161 から、未使用の claude.ai connector は「Show unused connectors」行の下に折りたたまれ、有効な接続のみが既定で展開表示される。
@@ -517,6 +521,7 @@ Anthropic はユーザーや管理者が追加しなくても一部コネクタ�
 
 - **仕組み**: 全ツールのメタデータをインデックス化し、タスクに応じて関連ツールを検索
 - **設定**: `ENABLE_TOOL_SEARCH` 環境変数で有効化
+- **`CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` の例外（2026-12-23 巡回で収載）**: 通常この変数を設定すると tool search はオフに固定され `ENABLE_TOOL_SEARCH` でも戻せないが、**Desktop アプリの Code タブだけは例外で、自分でこの変数を設定しても Claude アカウントでサインインしていれば tool search が有効のままになりうる**。Desktop の Code タブで確実にオフにするには **`ENABLE_TOOL_SEARCH` を `false` にも設定する**（Desktop 側の環境変数設定経由）。なお「HIPAA 構成のセッションでは必ずオフ」という従来の断定は本文から外れ、「サインイン・接続方法による」という表現に弱められた
 
 ### 8.12 MCP リソース
 
