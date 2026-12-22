@@ -143,7 +143,7 @@ model_reasoning_effort = "high"
 | `/plan` | `/plan` | 同等 |
 | `/export` | **対応なし** | 代替: `codex exec --output-last-message` で最終出力を保存 |
 | `/memory` | **`/memories`** | **2026-12-20 巡回で訂正**。現在のチャットについて「既存メモリを使うか」「このチャットを将来のメモリ生成に使うか」を制御（§9 参照） |
-| `/effort` | **対応なし** | 代替: `config.toml` の `model_reasoning_effort` で設定 |
+| `/effort` | **`/model`（推論レベルの選択を含む）＋ `config.toml` の `model_reasoning_effort`** | **2026-12-23 巡回で訂正（従来「対応なし」としていたが誤り）**: Codex の `/model` は**モデルと推論レベルを同じピッカーで選択・変更する**（`specs/codex/commands.md`）。レベルは `minimal`〜`xhigh` に加え `max` / `ultra`（`specs/codex/configuration.md`）。**自リポジトリ内で裏が取れた**。なお Claude 側は v2.1.354 で **`Shift+Up` / `Shift+Down`（および `Ctrl+X =` / `Ctrl+X -`）のキーボードショートカット**が加わり、`/effort` を開かずに1段ずつ上下できるようになった（`chat:increaseEffort` / `chat:decreaseEffort` でリバインド可能）。Codex に同等のショートカットは無い |
 | `/cost` | `/status` | Codex の `/status` にトークン使用量が含まれる |
 | `/context` | `/status` | 同上 |
 | `/pr-comments` | **対応なし** | 代替: GitHub MCP サーバー経由でPRコメントを取得 |

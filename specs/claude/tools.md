@@ -81,6 +81,10 @@ Claude Code の組み込みツール一覧。**ここに書かれたツール名
 | `TaskStop` | No | バックグラウンドタスクを ID で停止。v2.1.198 以降はチームメイトや名前付きバックグラウンドエージェントも受け付ける |
 | `ListAgents` | No | `SendMessage` の宛先になりうるエージェント一覧（セッション内サブエージェント、チームメイト、他のローカルセッション、Remote Control 接続中は他マシン／クラウドのセッション） |
 | `SendMessage` | No | 他エージェント（チームメイト、agent ID / 名前で再開するサブエージェント、自分の他セッション）へメッセージ送信 |
+| `ListConnectors` | — | **2026-12-23 巡回で収載（v2.1.354 の公式ツール一覧に追加）**。インストール済みの claude.ai コネクタを列挙する。**クラウドセッション限定** |
+| `SearchMcpRegistry` | — | **2026-12-23 巡回で収載**。claude.ai コネクタをキーワード検索する。**クラウドセッション限定** |
+| `SuggestConnectors` | — | **2026-12-23 巡回で収載**。`SearchMcpRegistry` の結果からコネクタを提案する。**クラウドセッション限定** |
+| `ReadNotifications` | — | **2026-12-23 巡回で収載**。[MCP イベント](https://code.claude.com/docs/en/mcp.md#mcp-events)と、**クラウドセッション / Remote Control セッション**にキューイングされた通知を読む |
 | `SubagentHandback` | No | **v2.1.271+**。サブエージェントの最終レポートを親会話へ納品するツール。**auto モード限定**で、Agent ツールがローカル実行する非フォークのサブエージェントに提供される（`tools` から外しても `disallowedTools` に入れても付与される）。このツール経由の納品では親の `tool_response.content` はレポートではなく短い注記になる。レポート本文はフック（`PreToolUse` / `PostToolUse` を `SubagentHandback` にマッチ）の `tool_input.message` で読める。端末 CLI / IDE 拡張 / クラウドセッション / **Agent SDK** で利用可。**納品前に auto モードの分類器がレポートをレビューする**（2026-11-03 ドキュメント改訂で確認） |
 | `ListPlugins` / `SearchPlugins` | No | claude.ai アカウントで有効なプラグインの一覧 / プラグインカタログ検索。**クラウドセッションまたはデスクトップアプリが必要**（サードパーティプロバイダでは非提供）。2026-11-21 巡回で tools-reference 収載を確認 |
 | `ListSkills` / `SearchSkills` | No | claude.ai アカウントで有効なスキルの一覧 / claude.ai スキル検索。提供条件は `ListPlugins` と同じ |

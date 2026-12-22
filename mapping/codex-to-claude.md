@@ -215,7 +215,7 @@ Claude では以下の追加機能が利用可能:
 |:--|:--|:--|
 | `/model` | `/model` | 同等 |
 | `/plan` | `/plan` | 同等 |
-| `/fast` | **対応なし** | Claude に Fast モード切替なし。`/effort` で推論レベルを調整 |
+| `/fast` | **`/fast`（＋ `fastMode` 設定）** | **2026-12-23 巡回で訂正（従来「対応なし。Claude に Fast モード切替なし」としていたが誤り）**: Claude Code にも `/fast` があり、`~/.claude/settings.json` の `fastMode: true` を書き換える（`specs/claude/configuration.md` §設定キーに詳細。**自リポジトリ内で矛盾していた**）。ただし**対応モデルが限られる**: Fable 5.2 / Opus 5.5 / Opus 5 / Opus 4.8 で、**Opus 5.6 は Anthropic API では一般提供されていない**（fast mode ON のまま Opus 5.6 を選ぶと `/fast` は ON 表示のまま標準速度で走る。v2.1.354）。Codex の `/fast` は GPT-5.4 向けで、**両者とも「対応モデルでのみ効く」点は共通だが対象モデルが異なる** |
 | `/personality` | **対応なし** | 代替: CLAUDE.md に応答スタイル指示を記述 |
 | `/diff` | `/diff` | 同等 |
 | `/review` | `/security-review` | Claude はセキュリティ特化。汎用レビューは手動指示 |

@@ -1,5 +1,104 @@
 # harness-harness 更新履歴
 
+## 2026-12-23 — 公式ドキュメント巡回
+
+### 巡回の前提
+
+前回巡回（2026-12-22）からの差分巡回。取得 229 URL。**v2.1.354（2026-12-21）という Opus 5.6 / Sonnet 5.6 を追加した大型リリース回**で、`.md` は 64 件が変化（HTML ノイズ群のハッシュ変動を含む）、無変更 165 件。
+
+**索引突合**: Claude `llms.txt`・Codex `learn.chatgpt.com/llms.txt`・`agentskills.io/llms.txt` の**3索引ともバイト単位で前回と同一**（索引 457 ページ / 追跡 229 / 未追跡 248 → `excluded` 差引後 10）。
+
+**バージョン**: Claude Code **v2.1.354（2026-12-21）＋ v2.1.355（2026-12-22）**、Codex **安定版 0.179.0 のまま**（プレリリースは 0.180.0-alpha.28 まで）。**Codex は `.md` の実変更がゼロ**。
+
+### Phase 0（前回導入した仕組みの検算）: `selftest` は PASS
+
+冒頭で `scripts/patrol-triage.py selftest` を実行し **PASS**（展開後パターン 126 件、既知サンプル6件すべて除外、`claims` の回帰ケース「検索」も2ファイルから一致）。**Phase 0 が「前回直したものが今回も動く」を確認できたのは2回連続**、スクリプトが自分のバグを捕まえた回数は通算3回のまま（今回は新規バグなし）。**判定ロジックをスキルのスニペットではなくスクリプトに置く方針は維持**。
+
+**数値ルールの遵守**: 未突合 96 件（100 件未満）だったため、前回 TODO 1 で解禁した**未追跡 10 件を追跡対象に追加**。今回 `reconciled: true` にしたのは 20 件なので **新規追加 10 ≤ 突合 20 で規則を満たす**。結果 **未突合 96 → 86 件**（3回連続の減少）。
+
+### 今回の最大の学び: 「公式に収載された事実」は翌日に撤回されうる
+
+**2026-12-22 巡回で収載した事実のうち2件が、1〜2日で反転していた。**
+
+| 収載した日 | 収載内容 | 今回判明したこと |
+|:--|:--|:--|
+| 2026-12-22 | 一発スケジュールタスクの前倒し幅が「`:00`/`:30` に最大 90 秒」→**「0/15/30/45 分に最大 5 分」へ拡大**された | **翌日の本文で元の「`:00`/`:30` に最大 90 秒」に戻されていた**。拡大は1日で撤回 |
+| 2026-12-20 | v2.1.353 で `SubagentStop` が `SubagentHandback` 経由のレポートを読め・ブロックできるようになったので**「`tool_input.message` で読む回避策は不要」** | **v2.1.354 の `Reverted` で撤回**。回避策は不要どころか**恒久的な正式手段**だった。specs に2日間、誤った「不要」が残っていた |
+
+> **学び**: 2026-12-16 巡回に **「specs にバージョン注記付きで書いた事実は反転し得る」** という反省を既に書いていた。そのときの例（`InstructionsLoaded`）は**数ヶ月単位**での反転だったため、「たまに起きること」として扱っていた。**今回わかったのは、反転は次の回に起きうるということ**である。しかも**片方は自分が前回収載したばかりの行**で、**もう片方は前回「訂正した」と誇らしく記録した行**だった。
+>
+> **なぜ気づけたか**: `.patrol-cache/md/` との `diff` を取ったため。**撤回は `-` 側に現れる**（`best-practices` では行の置換、`agent-teams` では一文の削除）。2026-12-18 巡回の反省「**機能の削除は diff の `-` 側に現れる**」が、今回は「**自分の前回の収載の撤回**」という形で効いた。
+>
+> → **「前回の巡回で収載した事実」は、次の回に最優先で diff 確認する対象である。** 新機能を追うのと同じ重みで、**自分が先週書いた行が今も正しいか**を見ること。Phase 0 が「前回導入した仕組みを動かす」なら、これは「**前回収載した事実を読み直す**」に相当する。
+
+### 「対応なし」「断定形」の検査（必須手順）: 2件の誤りを訂正
+
+**TODO 3 に従い、訂正作業の前に `claims` を実行した記録を残す**（前回「追加したが使われていない」ことを反省した手順）。実行したのは `claims managed 権限 permissions` / `claims model モデル effort` / 訂正後の `claims fast Fast`。
+
+| 箇所 | 従来の記述 | 実際 |
+|:--|:--|:--|
+| `mapping/codex-to-claude.md:218` | `/fast` → **「対応なし。Claude に Fast モード切替なし。`/effort` で推論レベルを調整」** | **Claude Code にも `/fast` がある**（`fastMode` 設定を書き換える）。`specs/claude/configuration.md` に詳細が収載済みで**自リポジトリ内で矛盾していた**。ただし対応モデルは限られ、**Opus 5.6 は Anthropic API では fast mode 一般提供外** |
+| `mapping/claude-to-codex.md:146` | `/effort` → **「対応なし。代替: `config.toml` の `model_reasoning_effort`」** | **Codex の `/model` がモデルと推論レベルを同じピッカーで扱う**（`specs/codex/commands.md`）。レベルは `minimal`〜`xhigh` ＋ `max` / `ultra`。「設定ファイルでしか変えられない」は誤り |
+
+**2件とも外部取得なしで `specs/` 内の突合だけで判明した**（「まず specs 内で裏を取る」手順が4回連続で機能）。また**どちらも `/fast` と `/effort` という対になる概念**で、**前回の反省「訂正は1ファイルで閉じない」の裏返し——「対になる概念の片方だけ見ていた」**という形の穴だった。訂正後に `claims fast` を回し、残る断定行が訂正済みの1件だけであることを確認した。
+
+### 検出した変更（ハーネス設計に効くもの）
+
+**セキュリティに直結する4件を最優先で収載した。**
+
+1. **（最重要）Opus 5.6 / Sonnet 5.6 が既定モデルに** — 1M コンテキスト、Opus 5.6 は $4/$20、Sonnet 5.6 は $2/$10 per Mtok。**Enterprise だけは Opus 5.5 のまま**で管理者許可が要る。**ハーネスに直接効くのは3点**: ①**保存済み effort / オートコンパクトウィンドウが引き継がれない**（5.6 は `medium` 開始。**モデル別 `modelSettings` に effort を固定している設計は指定が外れる**）、②**既定 Opus がデータ保持を要求するモデルに変わった**（ZDR 組織で未確認なら。留まるには `ANTHROPIC_DEFAULT_OPUS_MODEL`）、③**（破壊的）`CLAUDE_CODE_EXTRA_BODY` の thinking `disabled` / `between_tools` は Sonnet 5.6 でエラー**
+2. **（最重要・セキュリティ）`allowManagedPermissionRulesOnly` は「managed が権限ルールの唯一の供給源」ではない** — 公式の表現が「唯一の供給源になる」から「**どの権限ルールが適用されるかを限定する**」に弱められ、**サンドボックス有効時、開発者の `Edit` allow ルールと `WebFetch(domain:...)` allow ルールはシェルコマンドの書き込み先・接続先を依然として広げうる**と明記。後者は `allowManagedDomainsOnly` で塞げるが、**`Edit` ルールは user 設定 / `--settings` にあるものを締め出せない**（公式が "you can't lock out" と明記）。**2026-12-22 の「managed は『ユーザーが変えられない』統制であって『モデルに見えない』統制ではない」と同型の弱体化が、今度は権限ルールそのものに見つかった**
+3. **（最重要・セキュリティ）`enforceAvailableModels` の失敗モードが反転** — 従来「どのエントリも解決できなければ**強制がスキップ**され警告は `--debug` のみ」→ **公式 WARNING「既定の prefix マッチのもとでは Default を使うメンバーが allowlist 外のモデルを実行しうる」**。設定ミス時の結果が「効かない」から「**迂回される**」に変わった。あわせて**リストが新バージョンを許さず旧バージョンを許す場合は「先頭エントリ」ではなく従来の既定モデルを維持する**よう変更
+4. **（最重要・セキュリティ）auto モードではコネクタツールを Needs approval にしていても確認なしに使われる** — 止めるのは Claude Code 側の権限設定ではなく**コネクタ側の Always ask**。あわせて **`ask` のツールはクラウドスケジュールタスク実行中、承認を待たず「そのツール抜きで」実行されうる**（無人実行では必須ツールを `allow` にしないと暗黙にスキップされる）
+5. **（セキュリティ）PR Steward の `Skip reviews of Steward's own pushes` は未レビューマージを許す** — 必須チェックの **Claude Code Review が通ってしまう**ため。有効化前にブランチルールで push ごとの承認を要求すること。Claude Approvals 側の反応は「過去のレビュー結果を `reuse` で流用」「自分で課金レビューを起動」「チェックを失敗させる」のいずれにもなりうる
+6. **`sandbox.filesystem.ask` 新設**（v2.1.354）— 承認するまでサンドボックスからのアクセスを止めるパス。`path` / `access` / `reason` / `yesLasts` のオブジェクト形式も可。**`claude -p` 実行と Admin Console / 親設定由来のエントリではプロンプトが出ずブロックされる**（無人実行では実質 deny）
+7. **`mcp_tool` フックがブロックではなくリトライするようになり2回走りうる** — **冪等でないフック（チケット起票・通知送信等）は二重実行する**。ブロックさせたいなら `"onFailure": "block"` を明示。あわせて**managed の `PostToolUse` フックは失敗したツール呼び出しを成功に変えられなくなった**
+8. **フックの `ExitPlanMode` 制約と Desktop での `setMode` 無視** — 計画を書き換えるには **`planFilePath` のファイルに書く**（`updatedInput` の `plan` / `planFilePath` は無視される）。また **Claude Desktop v5.1231.0+ のローカル / SSH セッションでは `PermissionRequest` フックの `setMode` が無視される**ため、権限モードをフックで自動遷移させる設計は Desktop で機能しない
+9. **effort のキーボードショートカット** `Shift+Up` / `Shift+Down`・`Ctrl+X =` / `-`（セッション限り。`chat:increaseEffort` / `chat:decreaseEffort` でリバインド。**クラウドプロバイダは v2.1.354+ かつ 5.5 以降のモデル、Claude apps gateway では利用不可**）
+10. **オートメモリ `MEMORY.md` のロード上限（200 行 / 25KB）超過を起動時と `/status` で警告するように** — 超過すると**ロードされなくなる**ため、インデックスが肥大したメモリ運用はここで気づける
+11. **auto モードの分類器モデル制約が一般化** — **Opus 5 以降・Sonnet 5.5 以降は分類器として受け付けられない**（= Opus 5.6 / Sonnet 5.6 も不可）。**プロバイダが提供できないモデルを指定すると分類器チェックが失敗し、チェック対象の各アクションが拒否される**
+12. **worktree の破壊的バグ3件修正** — セッション削除時に**別の停止済みセッションの未コミット変更ごと worktree を消す**問題、**自前 worktree を持つバックグラウンドサブエージェントがメインのチェックアウトを編集する**問題、同時終了時の残骸。Remote Control でも起動失敗時に未 push コミットを消す問題が修正
+13. **`claude -p` のバックグラウンド作業の取りこぼしが多数修正** — とくに**スケジュール済み wakeup が実行を継続させているのに 10 分で打ち切る**問題。2026-12-22 に収載した「終了コード 0 でもバックグラウンド作業を打ち切っていることがある」はこの修正で緩和された
+14. **`CLAUDE.md` の import がプロジェクト外へのリンク越しだと黙って除外されていた問題を修正**。あわせて **`@` メンションはプロジェクト外へ出る一部の symlink を除外する**ようになった（添付にはリンク先への `Read` allow ルールが要る）
+15. **新ツール4種を収載** — `ListConnectors` / `SearchMcpRegistry` / `SuggestConnectors`（**クラウドセッション限定**）と `ReadNotifications`
+16. **`agent-teams` から「チームメイトのモデルと fast mode はスポーン時に固定」の一文が削除された** — **保証が公式から失われた**。スポーン後に変わらない前提の設計は根拠を失っている
+17. **tool search の `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` に Desktop の例外** — Desktop の Code タブでは自分で変数を設定しても Claude アカウントでサインインしていれば tool search が有効のままになりうる（確実に止めるには `ENABLE_TOOL_SEARCH=false` も設定）。あわせて「HIPAA 構成では必ずオフ」という断定が本文から外れた
+18. **新環境変数** — `VERTEX_REGION_CLAUDE_5_6_OPUS` / `_SONNET`、`CLAUDE_AX_ANNOUNCEMENT_HOLD_MS`、**`CLAUDE_CODE_EMIT_STARTUP_TIMING`**（起動フェーズ別所要時間。**ハーネスの起動が遅い原因〔フック / プラグイン / MCP 起動〕の切り分けに使える**）、`CLAUDE_CODE_CERT_STORE`、`CLAUDE_CODE_HORIZONTAL_SCROLL`
+19. **npm 由来プラグインが npm 7 以降必須に**、`/big-bets` 追加、**プロジェクト間メッセージング**（Pro / Max / Ultra。初回は確認が入る。`Project settings > General` で無効化可）、**プロジェクトへ移動した元セッションは最短14日後に自動削除される**（クラウドセッションは14日以内に unarchive すれば残せるがチャットは止められない）
+
+**Codex 側**: `.md` の実変更ゼロ、索引も同一、安定版据え置き。**specs/codex への反映なし**（収載不要の判断を changelog に明記して以後再掲しない）。
+
+### 積み残し TODO の決着
+
+- **（決着）TODO 1「未追跡 10 件の追跡対象化」** — 解禁条件（未突合 100 件未満）を満たしたので `agentskills.io` のスキル作成ガイド5ページ＋`client-implementation` 1ページ、`agent-sdk` の4ページを `url-metadata.json` に追加。**数値ルール（新規追加 10 ≤ 突合 20）も満たした**
+- **（決着）TODO 3「`claims` を訂正作業の前後で必ず回す」** — **訂正前に3回、訂正後に1回実行した記録を本エントリに残した**。前回「追加したが使われていない」ことを反省した手順が、今回は実際に使われ、かつ**2件の誤りを捕まえた**
+- **（部分消化）TODO 2「未突合 96 件の消化」** — 20 件を突合済みにし **96 → 86 件**。大型リリース回だったため、消化より v2.1.354 の精読を優先した
+- **（未着手）TODO 4「`mapping/` の未検証の断定 100 件の棚卸し」** — 今回も「今回取得した領域」に絞った検査に留めた。**領域を決めて計画的に潰す回が依然として必要**
+- **（未着手）TODO 5 / 6** — `cc-plugin-plan` mod の実挙動確認、2027-01〜02 の期限棚卸し。**期限まで2週間を切ったままで、今回も着手できなかった**
+
+### 更新ファイル
+
+- `specs/claude/configuration.md` — **Opus 5.6 / Sonnet 5.6 のブロックを新規収載**（既定モデル表 / effort とウィンドウの非継承 / ZDR / `CLAUDE_CODE_EXTRA_BODY` の破壊的変更 / gateway 据え置き / サードパーティ注意点 / **安全クラシファイアのフォールバック表刷新〔`cryptanalysis` と `frontier_llm` を追加〕** / effort ショートカット）、**`sandbox.filesystem.ask` 新規収載**、**`allowManagedPermissionRulesOnly` のサンドボックス抜け穴2件を収載**、**`enforceAvailableModels` の失敗モード反転を収載**、`CLAUDE_CODE_AUTO_MODE_MODEL` の分類器モデル制約、`fastMode` の Opus 5.6 例外、新環境変数4件
+- `specs/claude/hooks.md` — **`SubagentStop` / `SubagentHandback` の記述を再訂正**（v2.1.353 の変更が v2.1.354 で撤回されたため）、**`ExitPlanMode` の `planFilePath` 経由の書き換え制約**と **Desktop での `setMode` 無視**を新規収載
+- `specs/claude/mcp.md` — **auto モードでコネクタツールが確認なしに使われる件**と**`ask` ツールがスケジュールタスクでスキップされる件**を収載、tool search の Desktop 例外
+- `specs/claude/best-practices.md` — **一発スケジュールタスクの前倒し幅が「`:00`/`:30` に最大 90 秒」へ戻されたことを収載**（前回の収載を撤回）
+- `specs/claude/agent-teams.md` — **「チームメイトのモデルと fast mode はスポーン時に固定」の削除を収載**
+- `specs/claude/tools.md` — **新ツール4種**（`ListConnectors` / `SearchMcpRegistry` / `SuggestConnectors` / `ReadNotifications`）
+- `specs/claude/skills-and-commands.md` — **PR Steward の `Skip reviews of Steward's own pushes` のセキュリティ注意を新規収載**、`/big-bets`
+- `specs/claude/changelog.md` — **v2.1.354 / v2.1.355 のエントリを新規追加**、ヘッダ要約を更新
+- `specs/codex/changelog.md` — 2026-12-23 巡回記録（**`.md` 実変更ゼロ**。収載不要の判断を明記）
+- `mapping/codex-to-claude.md` — **`/fast` →「Claude に Fast モード切替なし」を訂正**
+- `mapping/claude-to-codex.md` — **`/effort` →「対応なし」を訂正**
+- `kb/update-history.md` — 本エントリ
+
+### 次回以降の TODO
+
+1. **（最優先・新設）前回収載した事実を diff で読み直す** — 今回**2件の撤回**を捕まえた。新機能を追うのと同じ重みで、**`kb/update-history.md` の前回エントリ「検出した変更」に挙げた各項目が、今回の `.md` 本文でまだ正しいか**を `diff` で確認すること。とくに**「反転した」「訂正した」と書いた行**は、次の回に再反転していないかを見る
+2. **TODO 4「`mapping/` の未検証の断定 100 件の棚卸し」を専用の回でやる** — 3回連続で「今回取得領域に絞った検査」に留まっている。`claims` で機械的に列挙できるようになったのだから、**領域を決めて（例: MCP / サンドボックス / プラグイン）一気に潰す回**を設ける
+3. **未突合 86 件の消化を続ける** — Claude 側は `agents.md` / `how-claude-code-works.md` / `sandbox-environments.md` / `claude-ship.md` / `plugins/*` の残り、**今回追加した `agent-sdk/*` 4ページと `agentskills.io` 6ページ**、Codex 側は `enterprise/*` 3ページが優先
+4. **2027-01〜02 の期限の棚卸し**（3回連続の持ち越し。**残り2週間を切っている**） — advisor 停止（1/5・1/20）、MCP スキル既定オン（1/21）、ネイティブインストールのバージョン固定（1/6）、auto モード大変更（2/16）。**今回新たに「Opus 5.6 への移行で effort 指定が外れる」が加わったため、テンプレート / 既存ハーネスへの影響を洗い出す回の優先度が上がった**
+5. **`cc-plugin-plan` mod とサイドバー計画の実挙動確認**（持ち越し）
+
 ## 2026-12-22 — 公式ドキュメント巡回
 
 ### 巡回の前提

@@ -253,6 +253,7 @@ Claude Code に同梱されるスキル:
 
 | スキル | 用途 |
 |:--|:--|
+| `/big-bets [area or idea]` | **v2.1.354 で追加（2026-12-23 巡回で収載）**。クラウドセッションを起動し、**「最も収益を生む／最もコストを削れる仕事」を探索**する。**段階的ロールアウト中**のため `/` メニューに出るかは要確認。機能フラグ取得が有効なセッションが必要 |
 | `/batch <instruction>` | コードベース全体の大規模変更を並列オーケストレーション。5〜30ユニットに分解し、ユニットごとに隔離 worktree のバックグラウンドサブエージェントが実装・テスト・変更の公開まで行う（2026-10 ドキュメント改訂で「PRを作成」から「変更を公開（publishes its change）」に表現変更）。git リポジトリ、または worktree を作成する `WorktreeCreate` フックが必要（**git 外での実行は v2.1.281 以降**） |
 | `/update-config [request]` | 設定変更を自然言語で依頼すると該当する `settings.json` を Claude が編集する（コマンド許可・環境変数・フック追加等）。テーマ・モデルなどは `/config` を使う（2026-10 巡回でコマンド一覧収載を確認） |
 | `/claude-api` | Claude API リファレンス素材の読み込み（Python/TS/Java等）。サブコマンド: `migrate` / `upgrade`（**v2.1.236+**。Anthropic SDK のメジャーバージョン移行、現在は Python `anthropic` 0.x→1.x） / `api-version`（**v2.1.307+**。コードを新しい [API バージョン](https://platform.claude.com/docs/en/api/versioning)向けに更新し、リクエストをそのバージョンへ切り替える） / `managed-agents-onboard`（引数なしは新規 Managed Agent 作成ウィザード。**v2.1.290+ で `<url>`**（そのページが記述する Managed Agent を構築）**と `<quickstart-name>`**（Console のクイックスタートテンプレート名。テンプレート名でない1語を渡すと有効な名前を列挙）を受理） / `managed-agents-secure [<agent-id>]`（**v2.1.304+**。Managed Agent の設定を [secure-deployment ガイド](https://platform.claude.com/docs/en/managed-agents/secure-deployment)と突合して監査。要 `ant` CLI） / `prompt-audit`（v2.1.221+） / `cost-optimize`（v2.1.247+） / `latency-optimize`（**v2.1.319+**。2026-11-13 巡回で確認。既存の Claude API コードのどこで時間を消費しているかを特定し、ユーザーの待ち時間を減らす変更を提案） / `build-eval`・`hillclimb`（v2.1.259+） / `preserved-thinking-migration`（2026-10-02 巡回で確認。preserved thinking ブロックを無効化する統合側の編集を検出・影響測定・修正提案） |
@@ -505,6 +506,18 @@ MCPサーバーが公開するプロンプトは `/mcp__<server>__<prompt>` 形�
 
 > **管理権限が Owner から委譲できるようになった（2026-12-19 巡回で反映）**
 >
+> **【セキュリティ・2026-12-23 巡回で収載】「Skip reviews of Steward's own pushes」は PR Steward のコミットを未レビューでマージ可能にする**
+>
+> v2.1.354 の `pr-steward-setup` に **Skip reviews of Steward's own pushes** スイッチが新設された。既定では PR Steward の push ごとに**課金対象のレビュー**が走るが、このスイッチで省ける。**設定場所は Organization settings > Claude Ship**（組織全体は **Steward** スイッチの下、リポジトリ単位は各リポジトリの **Edit**。リポジトリ側の選択が組織設定を上書きする）。
+>
+> **公式 WARNING**: **レビューを省くと PR Steward のコミットが未レビューのままマージされうる** — 必須チェックの **Claude Code Review** は**通ってしまう**ため。有効化する前に、**ブランチルールで push ごとに承認を要求する**こと。Claude Approvals を使っているなら[人間のレビューなしのマージを許していないか](https://code.claude.com/docs/en/approvals-github-rules.md#merges-without-human-review)も確認する。スキップ時のチェックランのタイトルは **Code review skipped: PR Steward's own push** で、`@claude review` コメントで後追いレビューできる。
+>
+> **スイッチを入れても課金レビューが走るケース**: ①PR のレビューがキュー中 / 実行中に PR Steward が push した、②他人がコミットしてレビューが終わっていない上に PR Steward が push した。
+>
+> **Claude Approvals 側の反応は一通りでない**: ポリシーが Code Review の結果を使う条件を持つ場合、スキップされたレビューに対して ①`reuse` キーが保持する過去のレビュー結果を数える（= **Code Review がスキップしたコミットでも Claude Approvals チェックが通りうる**）、②Approvals 自身が課金レビューを起動する、③Claude Approvals チェックを失敗させる（`@claude review` で結果を与え直す）、のいずれにもなりうる。
+>
+> あわせて、**PR Steward を mute しているとウォッチ開始時の「Claude PR Steward」コメントは出ない**（`claude-pr-steward-watching` ラベルだけが付く）。ウォッチが始まったかの判定は**ラベルで行うこと**。
+
 > Enterprise プランでは、Owner が他のメンバーに **Claude Ship Admin** 権限を与えて **Code Review / PR Steward / Claude Approvals の設定と分析閲覧**を任せられるようになった（usage credits の追加と組織の spend limit 変更はできない）。手順は ①**Organization settings > Roles** でロールを作り **Admin permissions > Claude Ship Admin** を **Can manage** に、②**Groups** でそのロールを持つグループを作ってメンバーを入れる、③**Members**（または IdP）でそのメンバーのロールを **Custom** にする — ③で **User / Admin といったビルトインロールは失われる**点に注意。
 >
 > あわせて**管理ページの場所が `claude.ai/admin-settings/claude-code#code-review` から `claude.ai/admin-settings/claude-ship#code-review` に変わった**。ドキュメント中の「Owner が〜」という記述は軒並み「Owner または Claude Ship admin が〜」に改訂されている。
