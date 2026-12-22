@@ -10,6 +10,7 @@ patrol-docs スキルの散文手順を実行可能にしたもの。スキル�
   python3 scripts/patrol-triage.py untracked <index_urls.txt>
   python3 scripts/patrol-triage.py targets
   python3 scripts/patrol-triage.py claims [keyword ...]
+  python3 scripts/patrol-triage.py recent <YYYY-MM-DD>
   python3 scripts/patrol-triage.py selftest
 """
 import fnmatch
@@ -124,6 +125,50 @@ def claims(keywords):
         print(f"  {f}:{ln}  {line[:200]}")
 
 
+# 「<日付> 巡回」マーカーの付いた specs / mapping の行を拾う。
+# 2026-12-23 巡回の反省: 前回・前々回に収載した事実のうち2件が 1〜2 日で
+# 反転していた（一発スケジュールタスクの前倒し幅の拡大が翌日に撤回 /
+# v2.1.353 の SubagentStop 変更が v2.1.354 で Reverted）。新機能を追うのと
+# 同じ重みで「自分が先週書いた行が今も正しいか」を見る必要があるが、
+# 散文の TODO では機能しないことが過去4回で実証済みなので、
+# 「その日に収載した行」を機械的に列挙できるようにする。
+RECENT_RE_TMPL = r"{date}\s*巡回"
+# changelog.md は各回の要約で、行が巨大かつ再検証の単位ではないため除く。
+RECENT_SKIP = ("changelog.md",)
+
+
+def recent_rows(date):
+    """その日付のマーカーを持つ (ファイル, 行番号, 行) を返す。"""
+    pat = re.compile(RECENT_RE_TMPL.format(date=re.escape(date)))
+    out = []
+    for f in sorted(glob.glob("specs/*/*.md") + glob.glob("mapping/*.md")):
+        if f.endswith(RECENT_SKIP):
+            continue
+        for i, line in enumerate(io.open(f, encoding="utf-8"), 1):
+            if pat.search(line):
+                out.append((f, i, line.rstrip()))
+    return out
+
+
+def recent(date):
+    """前回の巡回で収載した事実を、次の回に読み直すための一覧。
+
+    使い方: 巡回の Phase 1 で、前回の巡回日を渡して実行する。挙がった行は
+    「今回取得した `.md` 本文でまだ正しいか」を diff で確認する対象である。
+    とくに「反転した」「訂正した」と書いた行は、再反転していないかを見る。
+
+      python3 scripts/patrol-triage.py recent 2026-12-22
+    """
+    rows = recent_rows(date)
+    files = {f for f, _, _ in rows}
+    print(f"{date} 巡回で収載した行: {len(rows)} 件 / {len(files)} ファイル")
+    if not rows:
+        print("  → 0 件。日付の書式かマーカーの付け方を疑うこと"
+              "（収載時は『YYYY-MM-DD 巡回で収載』と書く）。")
+    for f, ln, line in rows:
+        print(f"  {f}:{ln}  {line[:200]}")
+
+
 def selftest():
     """パターン書式が実際に機能するかを検算する。0 件一致は書式ミスを疑う。"""
     meta = json.load(open(META))
@@ -155,6 +200,18 @@ def selftest():
           f"-> {'OK' if ok else 'MISS（抽出が壊れている）'}")
     bad += 0 if ok else 1
 
+    # recent(): 前回収載した事実を読み直せるか（2026-12-23 巡回で追加）。
+    # 2026-12-22 に収載した事実のうち2件が 1〜2 日で反転していた実例を固定。
+    # 0 件一致は「その日の収載が無かった」と区別がつかず黙って素通りするので、
+    # 実在する日付で複数ファイルから挙がることを毎回確かめる。
+    probe_date = "2026-12-22"
+    rrows = recent_rows(probe_date)
+    rfiles = {f for f, _, _ in rrows}
+    rok = len(rrows) >= 5 and len(rfiles) >= 2
+    print(f"recent: {probe_date} の収載行 {len(rrows)} 件 / {len(rfiles)} ファイル "
+          f"-> {'OK' if rok else 'MISS（マーカー抽出が壊れている）'}")
+    bad += 0 if rok else 1
+
     print("selftest:", "PASS" if bad == 0 else f"FAIL ({bad} 件)")
     return bad
 
@@ -165,6 +222,11 @@ def main():
         sys.exit(1 if selftest() else 0)
     if cmd == "claims":
         claims(sys.argv[2:])
+        return
+    if cmd == "recent":
+        if len(sys.argv) < 3:
+            sys.exit("usage: patrol-triage.py recent <YYYY-MM-DD>")
+        recent(sys.argv[2])
         return
 
     meta = json.load(open(META))
