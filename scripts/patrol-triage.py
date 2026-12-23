@@ -150,14 +150,58 @@ def recent_rows(date):
     return out
 
 
+MD_CACHE = ".patrol-cache/md"
+
+# 行から「公式本文に出るはずの識別子」を拾う。設定キー・環境変数・ツール名・
+# スラッシュコマンド・CLI フラグなど、原文に英字でそのまま現れるものだけを使う。
+# 日本語の要約は原文に出ないので照合キーにしない。
+# 先頭の `/`（スラッシュコマンド）と `--`（CLI フラグ）も識別子として拾う。
+# 2026-12-24: 当初 `^[A-Za-z]` で始まる語だけにしたため `/big-bets` が
+# 1件も抽出されず、selftest がその場で MISS を出した（= 回帰ケースを
+# 実際の失敗で固定しておくと、自分の新しいバグをその回のうちに捕まえられる）。
+PROBE_RE = re.compile(r"`(--?|/)?([A-Za-z][A-Za-z0-9_.:/-]{3,})[^`]*`")
+# 版数・URL・日付など、本文にあっても事実の裏取りにならないものは除く。
+PROBE_SKIP = re.compile(r"^(v?\d|https?:|20\d\d-)")
+
+
+def probes(line):
+    """照合に使える識別子を行から抽出する（重複排除、順序保持）。"""
+    out = []
+    for _pfx, body in PROBE_RE.findall(line):
+        if PROBE_SKIP.match(body) or body in out:
+            continue
+        out.append(body)
+    return out
+
+
+def _md_corpus():
+    """`.patrol-cache/md/` の本文を1本の文字列として返す（照合用）。"""
+    buf = []
+    for f in sorted(glob.glob(os.path.join(MD_CACHE, "*"))):
+        try:
+            buf.append(io.open(f, encoding="utf-8", errors="replace").read())
+        except OSError:
+            pass
+    return "\n".join(buf)
+
+
 def recent(date):
-    """前回の巡回で収載した事実を、次の回に読み直すための一覧。
+    """前回の巡回で収載した事実を、次の回に読み直すための照合。
 
-    使い方: 巡回の Phase 1 で、前回の巡回日を渡して実行する。挙がった行は
-    「今回取得した `.md` 本文でまだ正しいか」を diff で確認する対象である。
-    とくに「反転した」「訂正した」と書いた行は、再反転していないかを見る。
+    2026-12-24 巡回の反省: この確認を、ファイル名と検索文字列をその場で
+    手打ちした `grep -c` 15 本でやったところ、**2本が偽の 0 を返した**
+    （原因は事実の撤回ではなく自分のファイル名の推測ミス）。0 件一致が
+    「撤回された」と「探す場所を間違えた」の区別を付けられないという、
+    このスクリプトが3度直してきたのと同じ失敗モードである。
+    `recent` 自体はスクリプトに置いたのに、**その出力を使う側の作業を
+    散文のままにしていた**ため、使い捨てのコマンドに検算が無かった。
 
-      python3 scripts/patrol-triage.py recent 2026-12-22
+    そこで列挙だけでなく **`.patrol-cache/md/` 全体への照合**まで行う。
+    行から設定キー・環境変数・ツール名などの識別子を抽出し、本文に1つも
+    見つからない行だけを「要調査」として出す。ファイル名を人間が推測する
+    余地をなくすのが目的。
+
+      python3 scripts/patrol-triage.py recent 2026-12-23
     """
     rows = recent_rows(date)
     files = {f for f, _, _ in rows}
@@ -165,8 +209,34 @@ def recent(date):
     if not rows:
         print("  → 0 件。日付の書式かマーカーの付け方を疑うこと"
               "（収載時は『YYYY-MM-DD 巡回で収載』と書く）。")
+        return
+    corpus = _md_corpus()
+    if not corpus:
+        print(f"  → {MD_CACHE} が空。先に本文を取得・保存すること"
+              "（照合なしで列挙だけ出す）。")
+    suspect, checked, nokey = [], 0, 0
     for f, ln, line in rows:
-        print(f"  {f}:{ln}  {line[:200]}")
+        ps = probes(line)
+        if not corpus:
+            mark = "    "
+        elif not ps:
+            mark = "KEY?"   # 照合キーを抽出できなかった = 人手で確認
+            nokey += 1
+        elif any(p in corpus for p in ps):
+            mark = "OK  "
+            checked += 1
+        else:
+            mark = "GONE"   # 識別子が本文から1つも見つからない = 要調査
+            suspect.append((f, ln, ps))
+        print(f"  {mark} {f}:{ln}  {line[:170]}")
+    if corpus:
+        print(f"\n照合: 本文に識別子あり {checked} / 要調査 {len(suspect)} / "
+              f"キー抽出不可 {nokey}")
+        for f, ln, ps in suspect:
+            print(f"  GONE {f}:{ln}  探した識別子: {', '.join(ps[:6])}")
+        if suspect:
+            print("  → 撤回を疑う前に、まず識別子の綴りと本文キャッシュの"
+                  "鮮度を疑うこと（偽の 0 を 2026-12-24 に実際に出した）。")
 
 
 def selftest():
@@ -212,6 +282,24 @@ def selftest():
           f"-> {'OK' if rok else 'MISS（マーカー抽出が壊れている）'}")
     bad += 0 if rok else 1
 
+    # probes(): recent の照合キー抽出（2026-12-24 巡回で追加）。
+    # 2026-12-24 に手書き grep が偽の 0 を 2 本返した実例を回帰ケースに固定する。
+    # 探す場所を間違えた 2 件（/big-bets と PR Steward の未レビューマージ）は、
+    # いずれも行の中に英字の識別子を持っていた = 自動抽出できたはずだった。
+    pcases = [
+        ("| `/big-bets [area or idea]` | **v2.1.354 で追加**", "big-bets"),
+        ("「Skip reviews of Steward's own pushes」は `pr-steward-setup` 参照",
+         "pr-steward-setup"),
+        ("| `sandbox.filesystem.ask` | **v2.1.354 で新規追加**", "sandbox.filesystem.ask"),
+    ]
+    pok = all(want in probes(line) for line, want in pcases)
+    # 版数・URL・日付は照合キーにしない（本文にあっても裏取りにならない）。
+    pskip = not probes("`v2.1.354` と `2026-12-24` と `https://example.com/a`")
+    print(f"probes: 回帰ケース {len(pcases)} 件の識別子抽出 "
+          f"-> {'OK' if pok else 'MISS（抽出が壊れている）'} / "
+          f"版数・URL・日付の除外 -> {'OK' if pskip else 'MISS'}")
+    bad += 0 if (pok and pskip) else 1
+
     print("selftest:", "PASS" if bad == 0 else f"FAIL ({bad} 件)")
     return bad
 
@@ -237,16 +325,54 @@ def main():
         idx = [l.strip() for l in open(sys.argv[2]) if l.strip()]
         tracked = set(urls)
         untracked = [u for u in idx if u not in tracked]
-        new = [u for u in untracked if not excluded_reason(u, pats)]
+        new, absorbed = [], {}
+        for u in untracked:
+            uu = strip_scheme(u)
+            hit = None
+            for pat, _reason in pats:
+                if (fnmatch.fnmatch(uu, pat)
+                        or fnmatch.fnmatch(uu, pat + ".md")
+                        or fnmatch.fnmatch(uu, pat + "/*")):
+                    hit = pat
+                    break
+            if hit is None:
+                new.append(u)
+            else:
+                absorbed.setdefault(hit, []).append(u)
         print(f"索引 {len(idx)} / 追跡 {len(tracked)} / 未追跡 {len(untracked)} "
               f"/ excluded 差引後 {len(new)}")
         for u in new:
             print("  NEW", u)
+        # 2026-12-24 巡回の反省: 「excluded 差引後 0」という出力は、
+        # 索引に増えた設計中核ページが既存の広いパターンに吸収された場合も
+        # まったく同じ見た目になる。今回掘れたのは規則を覚えていたからで、
+        # 判断を記憶に依存させないよう、内訳を常に出す。
+        if absorbed:
+            print(f"\nexcluded による吸収内訳（{len(absorbed)} パターン）"
+                  " — 設計中核ページを飲み込んでいないか毎回見ること:")
+            for pat, us in sorted(absorbed.items(),
+                                  key=lambda kv: -len(kv[1])):
+                print(f"  {len(us):4d}  {pat}")
+                for u in us[:3]:
+                    print(f"          {u}")
     else:
         changed = [u for u, m in urls.items() if m.get("status") == "changed"]
         unrec = [u for u, m in urls.items() if not m.get("reconciled", False)]
         tgt = sorted(set(changed) | set(unrec))
         print(f"changed {len(changed)} / 未突合 {len(unrec)} / Phase2 対象 {len(tgt)}")
+        # 2026-12-24 巡回の反省: 数値ルールを「`reconciled: true` を立てた
+        # 件数」で測っていたため、**29 件中 22 件は既に true** という空振りに
+        # 気づかないまま「29 件突合した」と報告しかけた。ルールが守らせたい
+        # のは赤字の解消なので、計測対象を未突合件数の前後差に変える。
+        prev = meta.get("unreconciled_at_last_patrol")
+        if prev is not None:
+            d = prev - len(unrec)
+            print(f"前回の未突合 {prev} → 今回 {len(unrec)}（正味 {d:+d} 件）")
+            print("  → 巡回の終わりに unreconciled_at_last_patrol を"
+                  "今回値へ更新すること。新規追加はこの正味の減り以内に収める。")
+        else:
+            print("  → unreconciled_at_last_patrol が未記録。"
+                  f"今回値 {len(unrec)} を url-metadata.json に書いておくこと。")
         for u in tgt:
             print(u)
 
