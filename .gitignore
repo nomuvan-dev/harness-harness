@@ -20,3 +20,7 @@ domain/
 # Patrol cache (page content, metadata)
 .patrol-cache/
 .playwright-mcp/
+
+# Python
+__pycache__/
+*.pyc
