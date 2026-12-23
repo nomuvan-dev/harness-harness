@@ -161,6 +161,7 @@ v2.1.154: `claude mcp list` / `get` の出力がパイプされた場合、未�
 - `disabledMcpjsonServers` に追加（全権限モードでブロック）
 - `--setting-sources` / SDK の `settingSources` でプロジェクト設定ごと除外
 - `--strict-mcp-config` で起動し `--mcp-config` で渡したサーバーのみ使う（**ロードしないプロジェクトスコープサーバーの承認待ちをスキップするのは v2.1.246 以降**。それ以前は strict セッションでも承認待ちになりバックグラウンドセッションが起動時に止まっていた）
+  - **【2026-12-24 巡回で収載】`--strict-mcp-config` は `claude-artifacts` サーバーを排除しない**: Claude が[アーティファクト](https://code.claude.com/docs/en/artifacts.md)を公開するのに使う組み込みの `claude-artifacts` サーバーは、本フラグを付けても**なおロードされうる**。止めたい場合は**そのセッションでアーティファクト自体を無効化する**しかない。`managed-mcp.json` の denylist に入れても **組み込みの `Artifact` ツール経由で公開されうる**点（v2.1.337+）と同根で、**「MCP サーバーを絞ればアーティファクト公開も塞げる」という前提は成立しない**。組織単位で止めるなら [artifacts の有効 / 無効設定](https://code.claude.com/docs/en/artifacts.md#enable-or-disable-artifacts)を使う
 
 > **【セキュリティ・2026-12-23 巡回で収載】auto モードではコネクタツールを「要承認」にしていても確認なしに使われる**: `permission-modes` に「Have Claude ask before using a connector tool」節が新設され、**auto モードでは Claude がコネクタのツールを、そのツールを **Needs approval** に設定していても確認せずに呼べる**と明記された。自分で開始するクラウドセッションで確実に確認させるには、[コネクタ設定](https://claude.ai/customize/connectors)側でそのツールを **Always ask** にする（設定可能な場合）。**Claude Code 側の権限設定ではなくコネクタ側の設定で止める**という点が重要で、ハーネスの `permissions` だけで統制できると考えないこと。
 >
@@ -290,6 +291,9 @@ Claude API はリクエスト中の全ツールの入力スキーマを検査し
 ### 3.9 `idempotentHint` / `readOnlyHint` ツールアノテーション（再試行・並列実行）
 
 サーバー側で `tools/list` エントリの `annotations` に以下のいずれかを `true` で設定すると「二度呼んでも安全」と宣言でき、**HTTP / claude.ai コネクタサーバーへの接続が閉じた時点で pending だった呼び出しを、新しい接続で 1 回だけ再試行**してもらえる。宣言のない呼び出しは `connection closed before the tool call was answered` エラーで失敗しうる。
+
+> **【2026-12-24 巡回で重大な変更を検出。要注意】`errors` ページから「安全と宣言されたツールは Claude Code が自動で1回再試行する」という一文が削除された**: 従来の本文は「Repeating the call could repeat the tool's action, such as creating a second issue. **Claude Code therefore repeats the call on its own, once, when the server marks the tool as safe to repeat.**」だったが、**後半の一文がまるごと消えて前半だけになった**。前半（二重実行のリスク）だけが残ったということは、**`idempotentHint` / `readOnlyHint` を付けても自動再試行が行われる保証が公式から失われた**可能性がある。`mcp` ページ側の本節の記述（上記）は今回も変化していないため**2ページ間で食い違っている状態**で、どちらが現行挙動かは本文からは決着しない。**アノテーション頼みで「切断時は勝手に1回やり直してくれる」前提を置いているハーネスは、再試行なしでも破綻しない設計に寄せること。**（2026-12-18 巡回の反省「機能の削除は diff の `-` 側に現れる」に該当。次回巡回で両ページの再確認が必要）
+
 
 - **`idempotentHint`**: 変更を行いうるが、同じ引数での再呼び出しが安全なツール
 - **`readOnlyHint`**: 何も変更しないツール。加えて**他の read-only 呼び出しと並列実行**される

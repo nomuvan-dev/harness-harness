@@ -143,7 +143,7 @@ model_reasoning_effort = "high"
 | `/plan` | `/plan` | 同等 |
 | `/export` | **対応なし** | 代替: `codex exec --output-last-message` で最終出力を保存 |
 | `/memory` | **`/memories`** | **2026-12-20 巡回で訂正**。現在のチャットについて「既存メモリを使うか」「このチャットを将来のメモリ生成に使うか」を制御（§9 参照） |
-| `/effort` | **`/model`（推論レベルの選択を含む）＋ `config.toml` の `model_reasoning_effort`** | **2026-12-23 巡回で訂正（従来「対応なし」としていたが誤り）**: Codex の `/model` は**モデルと推論レベルを同じピッカーで選択・変更する**（`specs/codex/commands.md`）。レベルは `minimal`〜`xhigh` に加え `max` / `ultra`（`specs/codex/configuration.md`）。**自リポジトリ内で裏が取れた**。なお Claude 側は v2.1.354 で **`Shift+Up` / `Shift+Down`（および `Ctrl+X =` / `Ctrl+X -`）のキーボードショートカット**が加わり、`/effort` を開かずに1段ずつ上下できるようになった（`chat:increaseEffort` / `chat:decreaseEffort` でリバインド可能）。Codex に同等のショートカットは無い |
+| `/effort` | **`/model`（推論レベルの選択を含む）＋ `config.toml` の `model_reasoning_effort`＋ `codex exec --effort` / `codex review --effort`（0.180.0+）** | **2026-12-23 巡回で訂正（従来「対応なし」としていたが誤り）**: Codex の `/model` は**モデルと推論レベルを同じピッカーで選択・変更する**（`specs/codex/commands.md`）。レベルは `minimal`〜`xhigh` に加え `max` / `ultra`（`specs/codex/configuration.md`）。**自リポジトリ内で裏が取れた**。なお Claude 側は v2.1.354 で **`Shift+Up` / `Shift+Down`（および `Ctrl+X =` / `Ctrl+X -`）のキーボードショートカット**が加わり、`/effort` を開かずに1段ずつ上下できるようになった（`chat:increaseEffort` / `chat:decreaseEffort` でリバインド可能）。Codex に同等のショートカットは無い |
 | `/cost` | `/status` | Codex の `/status` にトークン使用量が含まれる |
 | `/context` | `/status` | 同上 |
 | `/pr-comments` | **対応なし** | 代替: GitHub MCP サーバー経由でPRコメントを取得 |
@@ -258,7 +258,7 @@ matcher = "Bash"
 | `enableAllProjectMcpServers` | プロジェクト信頼設定 | Codex は信頼済みプロジェクトのみ読み込み |
 | `allowManagedMcpServersOnly` | **対応なし** | Codex に Managed MCP 概念なし |
 | Managed MCP (`managed-mcp.json`) | **対応なし** | 代替: `/etc/codex/config.toml` のシステム設定 |
-| MCPチャンネル（プッシュメッセージ） | **対応なし** | Codex はプッシュ通知非対応 |
+| MCPチャンネル（プッシュメッセージ） | **対応なし（ただし「進捗通知」は 0.180.0 で部分的に成立）** | **2026-12-24 巡回で限定**: Claude 側の MCP events（v2.1.345+ public beta）は**サーバー発のイベントを購読して、届いたら作業を始める**機構で、これに相当するものは Codex になく、その意味では「対応なし」のまま。ただし **0.180.0 で Codex は「タスクを返す MCP ツール呼び出し」を完了まで追跡し、TUI と `codex exec` にライブ進捗を表示する**ようになった（#68372, #68972）ため、**「Codex はプッシュ通知非対応」という断定は行き過ぎ**。**区別**: Claude の MCP events＝**サーバー発・購読型・作業の起点になる**／Codex の進捗＝**自分が呼んだツールの進捗・表示のみ**。**長時間ジョブの完了をトリガに次の処理を始める設計は、Codex 側では依然として自前のポーリングが要る**。Codex 側は changelog 先行（`app-server.md` 本文は未反映） |
 | プラグイン提供 MCP | プラグインに MCP サーバーを同梱可 | Codex のプラグインは skill / MCP サーバー / 両方を含められる（specs/codex/configuration.md §6.9 参照） |
 
 ### 7.1 MCP 設定変換例

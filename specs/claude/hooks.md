@@ -591,6 +591,7 @@ v2.1.133 以降、ツール実行コンテキストを持つイベント（`PreT
 > |:--|:--|:--|
 > | `behavior` | 必須 | `allow` / `deny`。**allow でも deny / ask ルールは評価され、マッチする deny ルールを上書きできない**（**mod がルールを上書きする場合は例外**。優先順位は公式 permissions ページの "Precedence among rules, hooks, and mods" 参照。2026-11-20 改訂で明文化） |
 > | `updatedInput` | allow 専用 | ツール入力を丸ごと置換。**変更後の入力は deny / ask ルールで再評価される**。`AskUserQuestion` / `ExitPlanMode` では必須 |
+> **（2026-12-24 巡回で条件が明確化）auto モードで `updatedInput` だけ返すと拒否されうる条件が「サーバー審査が変更後の入力をカバーしていないとき」に限定された**: 従来の本文は「サーバーは Claude が書いた入力を審査したのであって、フックが返した入力ではない」と**無条件に近い書き方**だったが、「**if server-side classifier review hasn't covered the changed input**」という条件節に改められた。**フックで入力を書き換える設計が常に拒否されるわけではない**が、カバー判定の基準は本文に書かれていないため、**`permissionDecision` を併せて返す回避策は引き続き有効**。
 > | `updatedPermissions` | allow 専用 | 権限更新（下記エントリ型参照） |
 > | `message` | deny 専用 | Claude に渡す拒否理由 |
 > | `interrupt` | deny 専用 | `true` で Claude を停止する |

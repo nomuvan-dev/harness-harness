@@ -162,7 +162,7 @@ codex -q "タスクの説明"
 | `--ephemeral` | セッションファイルを永続化せずに実行 |
 | `--json` / `--experimental-json` | 改行区切り JSON イベントを出力 |
 | `--output-last-message, -o <path>` | 最終アシスタントメッセージをファイルに書き出し |
-| `--output-schema <path>` | ツール出力を検証する JSON Schema |
+| `--output-schema <path>` | **【2026-12-24 巡回で訂正。従来「ツール出力を検証する JSON Schema」と記載していたのは誤り】最終応答（final response）を JSON Schema に適合させる**。`non-interactive-mode.md` 本文の `Create structured outputs with a schema` 節で確認。**検証ではなく生成の制約**で、対象は**ツール出力ではなく最終応答**。`-o <path>` と併用して最終 JSON をファイルに書ける（stdout にも同じ JSON が出る）。**後続ステップが安定したフィールドを要求する自動化（ジョブサマリ・リスクレポート・リリースメタデータ等）向け**で、**Claude Code 側に `--output-schema` 相当はなく**、`--output-format stream-json` はイベント列の形式指定であって最終応答のスキーマ強制ではない点が非対称 |
 | `--skip-git-repo-check` | Git リポジトリ外での実行を許可 |
 | `--trust` | プロジェクト信頼を明示的に保存（0.169.0+。`codex review` でも可）。**0.169.0 以降、未信頼ディレクトリでは `--sandbox workspace-write` でもプロジェクト設定と MCP サーバーは無効のまま**で、信頼付与には本フラグが必要 |
 
@@ -190,6 +190,10 @@ codex -q "タスクの説明"
 | `--env <ENV_ID>` | **0.174.0 で追加**（2026-12-13 巡回で反映）。新規 Cloud チャットの環境を選択。端末はプロジェクトごとに選んだ環境を記憶する |
 | `--oss` | ローカル OSS モデルプロバイダー（Ollama）を使用 |
 | `--search` | ライブ Web 検索を有効化 |
+| `--effort <level>` | **0.180.0 で追加（2026-12-24 巡回で収載。changelog 先行＝公式ドキュメント本文は未収載）**。`codex exec` と `codex review` で推論レベルを指定する（#68370, #68374, #68378）。**これまで Codex 側の推論レベル指定は対話 TUI の `/model` ピッカーと `config.toml` の `model_reasoning_effort` だけで、非対話実行ではプロファイル / `-c` 上書き経由しかなかった**。**Claude Code の `--agents` の `effort` / `CLAUDE_CODE_SUBAGENT_EFFORT` に相当する非対話の調整口が、ようやく CLI フラグとして揃った** |
+| `--verbosity <level>` | **0.180.0 で追加（changelog 先行）**。ローカル実行の `codex exec` / `codex review` のみ対応（#68374） |
+| `--reasoning-summary <mode>` | **0.180.0 で追加（changelog 先行）**。ローカル実行の `codex exec` / `codex review` のみ対応（#68378） |
+| （サービスティア / 承認レビュアー / Web 検索 / メモリ読み取り） | **0.180.0 でローカル `codex exec` から直接制御可能に（changelog 先行。#68914, #68935, #68944, #68947）**。フラグ名は changelog に記載がなく、**公式ドキュメント本文にも未収載のため、次回巡回で `reference/commands.md` の本文入りを確認すること** |
 
 ### 2.4 CI/CD での推奨パターン
 

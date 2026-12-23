@@ -1,5 +1,85 @@
 # harness-harness 更新履歴
 
+## 2026-12-24 — 公式ドキュメント巡回（Claude Code v2.1.356 / v2.1.357、Codex CLI 0.180.0）
+
+### Phase 0: 前回導入した仕組みの検算 — 3回連続 PASS
+
+`python3 scripts/patrol-triage.py selftest` → **PASS**（`excluded` 126 パターン全一致 / `claims` 断定行 102 件・回帰ケース「検索」2 ファイル / `recent 2026-12-22` 20 行・6 ファイル）。
+**`recent` は今回が初の実戦投入**で、Phase 0.5 として機能した（下記）。
+
+### Phase 0.5: 前回収載した事実の読み直し — 26 件中 1 件が再反転
+
+`recent 2026-12-23` が挙げた 26 行を今回取得した `.md` と突合した。**25 件は現行本文でも正しい**ことを確認（`sandbox.filesystem.ask` / `fastMode` / `cryptanalysis` / effort ショートカット / `ListConnectors` ほか新ツール4件 / 一発タスクの 90 秒 / `enforceAvailableModels` / PR Steward の未レビューマージ / 環境変数2件、および「agent-teams のモデル固定保証が削除された」ことの再確認）。
+
+**1 件が反転していた**: **MCP ツールのパラメータ指定 deny / ask ルールは、設定ファイルに書ける**。
+2026-12-20 巡回で「設定ファイルには書けず `--disallowedTools` 専用」と**訂正したと記録した内容そのものが誤り**で、今回 `permissions` 本文に `Match a parameter on an MCP tool` 節が新設された。
+
+> **学び**: **一度反転した箇所は再反転する**という Phase 0.5 の前提が、導入の翌回に実証された。しかも反転したのは**「訂正した」と記録した行**で、これは 2026-12-23 の反省とまったく同じ骨格である。**「訂正済み」ラベルの無保証性は、2回続けて同じ形で現れた。**
+
+### Phase 1: 回の重さは changelog では測れない（3回目の実例）
+
+- **索引**: Claude 側 `llms.txt` は前回とバイト単位で同一。Codex 側は1ページ追加・1行改稿のみ。**未追跡 236 件は `excluded` 差引後 0 件**（100% 除外のため、スキルの規則に従い**まず自分の判定コードを読んで**各パターンの吸収内訳を確認し、over-broad なパターンがないことを検証した）
+- **changelog**: v2.1.356 / v2.1.357 とも **"Bug fixes and reliability improvements" のみ**
+- **しかし `.md` は 45 ページが変化**し、**今回の最重要事項（MCP パラメータルールの再反転、背景待ちタイムアウトの意味反転、MCP 自動再試行の記述削除）はどれも changelog に1行も現れていない**
+
+> **学び**: 「`.md` の変化件数で測る」は 2026-12-22 に入れた規則で、**今回で3回連続その通りになった**。changelog が1行でも本文は 45 ページ動く。
+
+### Phase 2: 収載・訂正した事実
+
+**Claude Code（specs/claude/）**
+
+| 事実 | 性質 | ファイル |
+|:--|:--|:--|
+| MCP ツールのパラメータ指定 deny / ask は**設定ファイルに書ける**（v2.1.352+）。一致は**大文字小文字無視・リストは1要素一致・オブジェクト値は値を照合せず適用**。読み飛ばしは**サーバー全体 / ツールパターン / 括弧付き allow** のみ | **再反転** | configuration.md |
+| `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` の 10 分は**「直近ターンからの経過」**（「連続アイドル」ではない） | **意味の反転（通算2回目）** | configuration.md |
+| `errors` 本文から「安全と宣言したツールは自動で1回再試行する」の一文が削除。**`mcp` ページ側は未変更で食い違い** | **機能削除の疑い** | mcp.md |
+| セッションのアーカイブ（`Ctrl+E` / `Ctrl+S`）。**`--continue` はアーカイブ済みをスキップ**。保持期間スイープは適用される | 新機能 | best-practices.md |
+| `--strict-mcp-config` は**組み込み `claude-artifacts` を排除しない** | 新規収載 | mcp.md |
+| `sandbox.allowUnsandboxedCommands: false` の効き方が**値のソース依存**に | 限定 | configuration.md |
+| `sandbox.excludedCommands` が「runs」→「**can** run unsandboxed」に | 弱化 | configuration.md |
+| `/sandbox` から「No sandbox」が消える条件（managed `allowManagedDomainsOnly` ＋ user の `sandbox.enabled`）。**戻すと全プロジェクトに波及** | 新規収載 | configuration.md |
+| 分類器レビューの `false` は**クラウドセッションで無視されうる** | 新規収載 | configuration.md |
+| `worktree` 型に `location`。**スコープ `Any file` の例外** | 新規収載 | configuration.md |
+| `EndConversation` の提供外から**VS Code 拡張パネルが削除**。条件全体が「In the CLI」に限定 | 挙動変更 | tools.md |
+| 未読ファイル上書きに**作業ディレクトリ外の但し書き** | 限定 | tools.md |
+| auto モードの `updatedInput` 単独返却の拒否が「**サーバー審査が変更後入力をカバーしていないとき**」に限定 | 限定 | hooks.md |
+
+**Codex CLI（specs/codex/）** — 0.180.0 の5点はいずれも**changelog 先行**（公式本文は未収載、または逆の記述）
+
+| 事実 | 備考 |
+|:--|:--|
+| `codex exec` / `codex review` に **`--effort`**（ローカル限定で `--verbosity` / `--reasoning-summary`） | 非対話の推論レベル指定が初めてフラグ化 |
+| eligible な `workspace-write` が**自動承認レビューを既定に** | **`sandboxing/auto-review.md` 本文は逆のことを書いている** |
+| 長時間 MCP タスクの追跡と進捗表示 | Claude の MCP events とは別機構 |
+| Linux サンドボックスのシンボリックリンク / バインドマウント越え修正 | **0.180.0 未満では `allowRead` 迂回が塞がっていない** |
+| managed settings の host feature policy 強制 | 設定レイヤーのマージ前に適用 |
+| **`--output-schema` の説明が誤りだった**（「ツール出力を検証」→「**最終応答を JSON Schema に適合させる**」） | 積み残し `non-interactive-mode.md` の突合で発見。**Claude 側に相当なし** |
+
+**mapping/** — 訂正の前後に `claims` を実行（スキルの必須手順）。`claims effort 推論 reasoning` と `claims mcp パラメータ disallowedTools` を回して3行を更新。
+
+- `claude-to-codex.md:146` `/effort` → `codex exec --effort` / `codex review --effort`（0.180.0+）を追記
+- `claude-to-codex.md:261` 「Codex はプッシュ通知非対応」→ **限定**。Claude の MCP events（サーバー発・購読型・作業の起点）と Codex の進捗表示（自分が呼んだツールの進捗のみ）を区別して記述
+- `shared-concepts.md:145` 推論レベル行に非対話フラグを追記
+
+### Phase 3.5: スキップ
+
+`kb/skills/_index.md` の `last_patrol: 2026-12-20` が7日以内のため。
+
+### 次回以降の TODO
+
+1. **【最優先】MCP 自動再試行の2ページ食い違いを決着させる**: `errors` は一文削除、`mcp` は `idempotentHint` の節が残存。どちらが現行挙動か
+2. **【最優先】Codex 0.180.0 の changelog 先行5件の本文入りを確認**: `reference/commands.md`（`--effort` / `--verbosity` / `--reasoning-summary` とサービスティア等4フラグの名前）、`agent-approvals-security.md` と `config-file/config-reference.md`（`workspace-write` の自動承認レビュー既定化と「eligible」の条件）、`app-server.md`（MCP タスク進捗）、managed configuration（host feature policy のキー名）
+3. **`mapping/` の断定 102 件の棚卸しが4回連続で未着手**。「取得した領域に絞る」方式で通算15件の誤りが出続けており、残りにも誤りがあると見るのが自然
+4. **2027-01〜02 の期限棚卸しが4回連続の持ち越し。最初の期限（advisor 停止 2027-01-05）まで2週間を切った**
+5. **未突合 79 件**（前回 86 件）。今回は新規追加ゼロ・29 件突合で規則は満たしたが、**正味の減りは7件**にとどまった
+
+### 更新ファイル
+
+- `specs/claude/configuration.md`（6箇所）、`specs/claude/mcp.md`（2箇所）、`specs/claude/tools.md`（2箇所）、`specs/claude/hooks.md`、`specs/claude/best-practices.md`、`specs/claude/changelog.md`
+- `specs/codex/configuration.md`（4箇所）、`specs/codex/commands.md`（2箇所）、`specs/codex/changelog.md`
+- `mapping/claude-to-codex.md`、`mapping/shared-concepts.md`
+- `kb/update-history.md`
+
 ## 2026-12-23 — 巡回の自己評価と patrol-docs スキルへの反映
 
 `logs/evaluations/2026-12-23-patrol-docs-feedback.md` に自己評価を記録し、`.claude/skills/patrol-docs/SKILL.md` と `scripts/patrol-triage.py` に反映した。
