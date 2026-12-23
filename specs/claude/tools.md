@@ -141,7 +141,7 @@ Claude Code の組み込みツール一覧。**ここに書かれたツール名
 - Read は画像（視覚コンテンツとして返る）・PDF（10 ページ超は `pages` で範囲指定、1 回 20 ページまで）・`.ipynb`（全セル + 出力、100 MB 超は拒否）に対応。**ディレクトリは読めない**。**PDF のページ範囲読みは poppler-utils の `pdftoppm` が必要**（macOS は `brew install poppler`、Debian / Ubuntu は `apt-get install poppler-utils`。無いと `pdftoppm is not installed` で失敗。2026-10 ドキュメント改訂で明文化）
 - **`allow_large: true`（v2.1.296+）**: 既定の上限（1 回 25,000 トークン / ファイル全体 256 KB 拒否）を超えるテキストファイルを、`offset` / `limit` のページングなしで 1 回で読める。サイズはコンテキストウィンドウの残量に対して判定される。画像・PDF・ノートブックは従来の上限のまま（公式 tools-reference の「Large files」節に収載済み）
 - Edit は正規表現でもファジーでもない**完全一致置換**。`old_string` はファイル内に**ちょうど 1 回**出現する必要がある（複数なら文脈を足すか `replace_all: true`）
-- read-before-edit: Opus 4.6 / Haiku 4.5 以前は常に必須。新しいモデルは「読んでも権限プロンプトが不要」かつ「Read ツールが使える」場合に限り未読ファイルの上書きが可能（v2.1.228 以降。ノートブックと `PARTIAL view` は全モデルで必須）
+- read-before-edit: Opus 4.6 / Haiku 4.5 以前は常に必須。新しいモデルは「読んでも権限プロンプトが不要」かつ「Read ツールが使える」場合に限り未読ファイルの上書きが可能（v2.1.228 以降。ノートブックと `PARTIAL view` は全モデルで必須）。**【2026-12-24 巡回で但し書きを収載】作業ディレクトリ外のファイルは、この条件を満たしても先に Read が必要な場合がある**（公式表現が「Newer models can overwrite a file they never read」から「Other models can overwrite an unread file ... Claude might still need to read a file outside your working directories first」に変わった）。**未読上書きを前提に `additionalDirectories` 外のパスを編集させる設計は成立しない**
 - **読んだ後にディスク上で変更されたファイルも、`old_string` が現在の内容に完全・一意にマッチし、かつプロンプトなしで読めるなら編集できる**（2026-11-03 ドキュメント改訂で明文化）。結果に「ファイルには他の変更がある」旨の注記が付くので、周辺内容に依存する後続編集の前に再読する。stale な `old_string` や `replace_all` なしの複数マッチは従来どおり再読が必要
 - **非 UTF-8 ファイル（2026-11-12 tools-reference 改訂で明文化）**: NotebookEdit は非 UTF-8 ファイルを編集できない。Edit も不可（例外: 先頭が little-endian UTF-16 BOM のファイル）。拒否対象は Windows-1252 / Shift-JIS 等のレガシーエンコーディング、バイナリ、不正バイト列入りの UTF-8（保存時に UTF-8 で書き戻すため U+FFFD 置換が起きる）。エラーは「エンコーディングを保つシェルコマンドで編集するか、UTF-8 変換をユーザーに確認せよ」と案内する。**Write での置換は可能**だが、新内容に U+FFFD が含まれる場合は拒否される（Read が表示した文字化けの書き戻し防止）。Write を実行すると UTF-8 で保存され**元のエンコーディングは失われる**
 - Read は空ファイル・最終行超えの `offset` に対して通知を返す。**128 MB 超の画像は拒否**（リサイズして読み直す）。バイナリ扱いの拡張子（`.xlsx`, `.parquet`, `.heic`, `.zip` 等）は拒否し、対応スキルやシェルコマンドを提案する。`@` メンションされた拒否ファイルはパスのみ渡る
@@ -335,7 +335,7 @@ allow ルールで `EndConversation` を明示しない限りこのツールも�
 提供条件（すべて満たす場合のみ出現）: v2.1.213 以降 / モデルが Opus 4.8・Sonnet 5・Fable 5 かそれ以降の同系統 /
 対話ターミナルセッション（IDE 統合ターミナル内の `claude` を含む） / `--bare` でない /
 Bedrock・Claude Platform on AWS・Vertex・Foundry・**クラウドゲートウェイ経由サインインのセッション**ではない（2026-11-03 ドキュメント改訂でゲートウェイ除外を確認）。
-非対話 `-p`、Agent SDK、VS Code 拡張パネル、GitHub Actions、Claude Code on the web では提供されない。
+非対話 `-p`、Agent SDK、GitHub Actions、Claude Code on the web では提供されない。**【2026-12-24 巡回で変更を検出】提供外リストから「VS Code 拡張パネル（自前の CLI を同梱）」が削除された**ため、**VS Code 拡張パネルでは提供されうる**。あわせて条件全体が「In the CLI, ...」という前置きで囲われたため、**この条件表はあくまで CLI についてのもの**で、Desktop アプリの可否は本文から読み取れなくなった。
 
 ---
 
