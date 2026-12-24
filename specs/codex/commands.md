@@ -16,7 +16,8 @@
 |----------|------|------|
 | `/model` | `/model` | 使用モデルと推論レベルを選択・変更 |
 | `/plan` | `/plan [prompt]` | プランモードに切り替え（任意でプロンプト送信） |
-| `/fast` | `/fast [on\|off\|status]` | GPT-5.4 の Fast モードを切り替え |
+| `/fast` | `/fast` | **2026-12-25 巡回で訂正・更新**（従来「`/fast [on\|off\|status]`」「GPT-5.4 の Fast モード」と記載していたが、引数形式は公式本文で確認できず対応モデルも陳腐化していた）。速度を Fast に切り替える。**引数ではなく、アクティブなコマンドをもう一度打つと Standard に戻る**。**選択は CLI が保存する**（セッションを跨いで残るため、非対話ハーネスを同じホームで回すときは前回の選択を引き継ぐ点に注意）。対応モデルは **GPT-6.3 Astra / GPT-6.2 Sol**（ChatGPT サインイン時に CLI と IDE 拡張でも使える。API キーサインインでは API トークンレート）。フッターに表示するには `/statusline` |
+| `/ultrafast` | `/ultrafast` | **2026-12-25 巡回で新規収載（従来 specs・mapping のどちらにも存在しなかった）**。速度を Ultrafast に切り替える。**GPT-6.2 Astra と対応版の GPT-6.2 Sol** で利用でき、**同一モデルの Standard に対して最大 4.5 倍のトークン生成速度**。`/fast` と同じく、もう一度打つと Standard に戻り、選択は CLI が保存される。**Claude Code 側に Ultrafast 相当はない**（Claude の Fast モードは `/fast` の2段階のみ。2026-12-25 巡回で `code.claude.com/docs/en/*.md` 全文を検索して `ultrafast` の記載が無いことを確認） |
 | `/personality` | `/personality` | ~~応答スタイルを選択（friendly / pragmatic / none）~~ **0.156.0 で TUI からの personality 選択が削除**。非推奨の `friendly` / `pragmatic` 設定は応答スタイルを選択しなくなった |
 | `/tui` | `/tui` | オプションのフルスクリーン UI を選択（次回起動から適用）。トランスクリプト検索・マウス選択・右クリックコピー対応（0.156.0+） |
 | `/voice settings` | `/voice settings` | 音声会話の音声を選択（0.156.0+）。音声会話自体は 0.156.0 でデフォルト有効化され、F8 でトグル。Linux / Windows 向け音声ランタイム同梱 |
@@ -137,6 +138,59 @@
 
 ---
 
+## 1.8 カスタムプロンプト（`~/.codex/prompts/`）— **2026-12-25 巡回で新規収載。ただし公式は非推奨**
+
+> **収載の経緯**: `custom-prompts.md` は積み残しの未突合ページだった。突合した結果、**この機構は specs/codex にも mapping/ にも1行も無かった**一方で、`mapping/claude-to-codex.md` は Claude の `$ARGUMENTS` を「Codex に対応なし」と断定していた。**Claude のカスタムスラッシュコマンドの正しい対応先はスキルではなくこのカスタムプロンプトで、しかも引数機能は Codex 側の方が広い。**
+
+Markdown ファイルをスラッシュコマンドとして再利用する機構。**Codex CLI と IDE 拡張の両方**で使える。
+
+> **【重要】公式は「カスタムプロンプトは非推奨（deprecated）」と明記し、スキルへの移行を案内している。** 理由は (a) **明示的な呼び出しが必須**でモデルによる暗黙の起動ができない、(b) **ローカルの Codex ホーム（`~/.codex`）にしか置けずリポジトリ経由で共有できない**こと。**新規ハーネスの変換先にはスキルを選ぶこと。** 既存のカスタムプロンプトを移行する場合のみ本節を参照する。
+
+### 配置と起動
+
+| 項目 | 内容 |
+|:--|:--|
+| 配置先 | `~/.codex/prompts/<name>.md`（**トップレベルの `.md` のみ走査**。サブディレクトリとそれ以外の拡張子は無視される） |
+| 起動 | スラッシュコマンドメニューで `/prompts:<name>`（例: `/prompts:draftpr`） |
+| 反映 | **Codex の再起動または新規チャットが必要**（セッション開始時にメタデータとプレースホルダを解決するため）。ファイルを置いただけでは出てこない |
+| 共有 | 不可（リポジトリに載らない）。共有したいならスキルへ |
+
+### フロントマター
+
+| キー | 内容 |
+|:--|:--|
+| `description` | スラッシュコマンドのポップアップでコマンド名の下に表示される |
+| `argument-hint` | 期待する引数の説明（`argument-hint: KEY=<value>` 形式） |
+
+**`allowed-tools` 相当のツール制限キーは存在しない**（2026-12-25 巡回で確認）。Codex 側でツールを絞るには `approval_policy` / サンドボックス / `features.*` による全体制御しかない。
+
+### プレースホルダ（**Claude 側より機能が広い**）
+
+| 記法 | 展開 |
+|:--|:--|
+| `$1` 〜 `$9` | コマンド名の後ろにスペース区切りで渡した引数の位置指定 |
+| `$ARGUMENTS` | 上記の全部入り |
+| `$FILE` / `$TICKET_ID` 等（大文字の名前） | **名前付きプレースホルダ**。`KEY=value` 形式で渡す。値にスペースを含むならクォートする（`FOCUS="loading state"`） |
+| `$$` | リテラルの `$` を1個出力する |
+
+**コマンド実行結果の埋め込み（Claude の `` !`command` ``）に相当する記法はない。** 事前にシェルスクリプトでコンテキストを生成し、引数として渡すこと。
+
+```markdown
+---
+description: Prep a branch, commit, and open a draft PR
+argument-hint: [FILES=<paths>] [PR_TITLE="<title>"]
+---
+
+Create a branch named `dev/<feature_name>` for this work.
+If files are specified, stage them first: $FILES.
+Commit the staged changes with a clear message.
+Open a draft PR on the same branch. Use $PR_TITLE when supplied; otherwise write a concise summary yourself.
+```
+
+```text
+/prompts:draftpr FILES="src/pages/index.astro src/lib/api.ts" PR_TITLE="Add hero animation"
+```
+
 ## 2. codex exec（非対話モード）
 
 CI/CD パイプラインやスクリプトから Codex を呼び出すための非対話実行モード。
@@ -193,7 +247,12 @@ codex -q "タスクの説明"
 | `--effort <level>` | **0.180.0 で追加（2026-12-24 巡回で収載。changelog 先行＝公式ドキュメント本文は未収載）**。`codex exec` と `codex review` で推論レベルを指定する（#68370, #68374, #68378）。**これまで Codex 側の推論レベル指定は対話 TUI の `/model` ピッカーと `config.toml` の `model_reasoning_effort` だけで、非対話実行ではプロファイル / `-c` 上書き経由しかなかった**。**Claude Code の `--agents` の `effort` / `CLAUDE_CODE_SUBAGENT_EFFORT` に相当する非対話の調整口が、ようやく CLI フラグとして揃った** |
 | `--verbosity <level>` | **0.180.0 で追加（changelog 先行）**。ローカル実行の `codex exec` / `codex review` のみ対応（#68374） |
 | `--reasoning-summary <mode>` | **0.180.0 で追加（changelog 先行）**。ローカル実行の `codex exec` / `codex review` のみ対応（#68378） |
-| （サービスティア / 承認レビュアー / Web 検索 / メモリ読み取り） | **0.180.0 でローカル `codex exec` から直接制御可能に（changelog 先行。#68914, #68935, #68944, #68947）**。フラグ名は changelog に記載がなく、**公式ドキュメント本文にも未収載のため、次回巡回で `reference/commands.md` の本文入りを確認すること** |
+| `--service-tier <tier>` | **0.180.0 で追加（2026-12-25 巡回でフラグ名を特定。changelog 先行＝公式ドキュメント本文は未収載）**。新規ローカル会話のサービスティアを指定（#68914） |
+| `--approvals-reviewer <reviewer>` | **0.180.0 で追加（2026-12-25 巡回でフラグ名を特定。changelog 先行）**。ローカル `codex exec` で承認レビュアーを指定（#68935）。設定キー `approvals_reviewer`（`user` / `auto_review`）の呼び出し単位の上書きに相当する。**非対話ハーネスで自動レビューを明示的に切る / 入れる口**がフラグとして用意された |
+| `--web-search` | **0.180.0 で追加（2026-12-25 巡回でフラグ名を特定。changelog 先行）**。ローカル `codex exec` で Web 検索を制御（#68944）。既存の `--search` との関係は本文未収載のため次回確認 |
+| （メモリ読み取りの呼び出し単位制御） | **0.180.0 で追加（changelog 先行。#68947）**。`codex exec` が**呼び出しごとにメモリ読み取りを制御**できるようになった。**フラグ名は GitHub リリース本体の PR 一覧にも現れない**ため次回確認 |
+
+> **【2026-12-25 巡回の手順上の発見】フラグ名は changelog 要約になくても GitHub リリース本体の PR 一覧には書かれている**: 2026-12-24 巡回はこの4件を「サービスティア / 承認レビュアー / Web 検索 / メモリ読み取り」という**要約文のまま1行に畳み、「フラグ名は changelog に記載がない」と記録して閉じた**。実際には同じリリースの **PR 一覧セクション**に `#68914 Add \`--service-tier\` to codex exec` のように**フラグ名がそのまま書かれていた**。**要約セクションだけ読んで「名前は不明」と結論しないこと**（2026-12-17 の「ステータスコード単体を結論の根拠にしない」と同型で、**一次情報の一部だけを見て打ち切った**例）。`api.github.com/repos/openai/codex/releases` の `body` は要約と PR 一覧の二層構造になっている。
 
 ### 2.4 CI/CD での推奨パターン
 

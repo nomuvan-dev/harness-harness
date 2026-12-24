@@ -163,8 +163,8 @@ Codex と Claude の Skills は SKILL.md フォーマットが共通のため、
 | `onFailure = "block"`（0.173.0+） | `PreToolUse` の exit 2 / `decision: "deny"` | **直接対応になった**（2026-12-13 巡回で追加）。従来 Codex 側はフック失敗でもツールを通していたため「ブロックは Claude のみ」だったが、0.173.0 で同期ハンドラに `onFailure = "block"` が入り、`PreToolUse` 検査失敗でツール実行を止められるようになった。**ただし公式はいずれもガードレールであって完全な enforcement 境界ではないと位置づけている** |
 | 11 イベント | 17+ イベント | 差分は主に通知系・UI 系（`Notification` 等） |
 | `command` ハンドラ | `command` ハンドラ | 同等。Codex 固有の `commandWindows` は Claude 側ではラッパースクリプトへ寄せる |
-| `mcp_tool` ハンドラ（0.148.0+） | **相当なし** | Claude では command ハンドラ内から MCP を叩くか、Agent ハンドラで代替。2026-09-01 に公式仕様が確定し、Codex 側は「エラー・サーバー不在ではブロックしない」「`SessionEnd` 非対応」「同期実行・ツール承認なし」。ブロックを期待する変換をしないこと |
-| `async = true`（0.148.0+） | **相当なし** | Claude のフックは同期実行。移行時は同期化するか、command 側でバックグラウンド起動する。**2026-12-15 巡回で制約を補足**: Codex のバックグラウンドフックは**ブロック・承認・書き換えが一切できない**ため、そもそも Claude 側の `PreToolUse` ブロック系フックの移行先にはならない（逆方向に変換する際も、ブロックを伴うフックに `async` を付けてはならない）。**1セッションあたり同時8件まで**、開始順と終了順は不一致、**セッション終了時に未完了分はキャンセルされ未配送出力は破棄**、**`SessionEnd` は常に同期** |
+| `mcp_tool` ハンドラ（0.148.0+） | **`type: "mcp_tool"`（同名・直接対応）** | **2026-12-25 巡回で訂正（従来「相当なし」としていたが誤り）**: Claude Code のフックにも `type: "mcp_tool"` が第一級のハンドラ種別として存在し（`type` の取りうる値は `command` / `http` / `mcp_tool` / `prompt` / `agent`）、**設定済み MCP サーバーのツールを呼ぶ**。`specs/claude/hooks.md` にも `PreModelSwitch` が `command` / `http` / `mcp_tool` のみを実行する旨が以前から書かれており、**自リポジトリ内で矛盾していた**。移行時の注意は「相当がない」ことではなく**発火タイミング** — `SessionStart`（`--continue` / `--resume` 含む）と全 `Setup` イベントは**セッションの MCP サーバーが使えるようになる前に発火するため、その回の `mcp_tool` フックはスキップされる**。以下は Codex 側の制約: 2026-09-01 に公式仕様が確定し、Codex 側は「エラー・サーバー不在ではブロックしない」「`SessionEnd` 非対応」「同期実行・ツール承認なし」。ブロックを期待する変換をしないこと |
+| `async = true`（0.148.0+） | **`"async": true`（command ハンドラのみ）** | **2026-12-25 巡回で訂正（従来「相当なし。Claude のフックは同期実行」としていたが誤り）**: Claude Code にも `async` フィールドがあり、`true` で**ブロックせずバックグラウンド実行**する（`type: "command"` 限定、`Interrupt` では無視）。`specs/claude/hooks.md` の設定キー表にも以前から収載済みで、**自リポジトリ内で矛盾していた**。**両者の制約はよく似ている** — Claude 側も async では決定系フィールド（`decision` / `permissionDecision` / `continue`）が無効で、完了後の `additionalContext` / `systemMessage` は次の会話ターンに届く。したがって**どちらの方向でも、ブロックを伴うフックに `async` を付けてはならない**という原則は共通。以下は Codex 側の制約: **2026-12-15 巡回で制約を補足**: Codex のバックグラウンドフックは**ブロック・承認・書き換えが一切できない**ため、そもそも Claude 側の `PreToolUse` ブロック系フックの移行先にはならない（逆方向に変換する際も、ブロックを伴うフックに `async` を付けてはならない）。**1セッションあたり同時8件まで**、開始順と終了順は不一致、**セッション終了時に未完了分はキャンセルされ未配送出力は破棄**、**`SessionEnd` は常に同期** |
 | `additionalContextLimit`（ハンドラ単位） | **相当なし** | **2026-12-15 巡回で追加**。Codex はモデルに見せるフック出力を**1件約 2,500 トークン**で頭打ちにし、超過分はディスクに退避して先頭・末尾プレビュー＋パスに差し替える（spilling）。Claude 側に同等の明示的なトークン予算設定はないため、**Codex → Claude 変換では「フック出力が自動で切り詰められる前提」が外れ、コンテキストを圧迫し得る**点に注意（Claude 側ではフックスクリプト自身で出力量を抑える）。逆方向では、出力がディスクに書かれるため**フック出力にシークレットを載せない**こと |
 | HTTP / Prompt / Agent ハンドラなし（`prompt` / `agent` はパースのみ・未実装） | command / HTTP / Prompt / Agent | Claude の方がハンドラ種別が豊富 |
 | 終了コード 2 でブロック | 終了コード 2 でブロック | 同等 |
@@ -215,11 +215,11 @@ Claude では以下の追加機能が利用可能:
 |:--|:--|:--|
 | `/model` | `/model` | 同等 |
 | `/plan` | `/plan` | 同等 |
-| `/fast` | **`/fast`（＋ `fastMode` 設定）** | **2026-12-23 巡回で訂正（従来「対応なし。Claude に Fast モード切替なし」としていたが誤り）**: Claude Code にも `/fast` があり、`~/.claude/settings.json` の `fastMode: true` を書き換える（`specs/claude/configuration.md` §設定キーに詳細。**自リポジトリ内で矛盾していた**）。ただし**対応モデルが限られる**: Fable 5.2 / Opus 5.5 / Opus 5 / Opus 4.8 で、**Opus 5.6 は Anthropic API では一般提供されていない**（fast mode ON のまま Opus 5.6 を選ぶと `/fast` は ON 表示のまま標準速度で走る。v2.1.354）。Codex の `/fast` は GPT-5.4 向けで、**両者とも「対応モデルでのみ効く」点は共通だが対象モデルが異なる** |
+| `/fast` | **`/fast`（＋ `fastMode` 設定）** | **2026-12-23 巡回で訂正（従来「対応なし。Claude に Fast モード切替なし」としていたが誤り）**: Claude Code にも `/fast` があり、`~/.claude/settings.json` の `fastMode: true` を書き換える（`specs/claude/configuration.md` §設定キーに詳細。**自リポジトリ内で矛盾していた**）。ただし**対応モデルが限られる**: Fable 5.2 / Opus 5.5 / Opus 5 / Opus 4.8 で、**Opus 5.6 は Anthropic API では一般提供されていない**（fast mode ON のまま Opus 5.6 を選ぶと `/fast` は ON 表示のまま標準速度で走る。v2.1.354）。Codex の `/fast` は GPT-5.4 向けで、**両者とも「対応モデルでのみ効く」点は共通だが対象モデルが異なる** / **2026-12-25 巡回で補足**: Codex には `/fast` の上に **`/ultrafast`（GPT-6.2 Astra / 対応版 Sol、Standard の最大 4.5 倍）** があり、**こちらは Claude 側に相当なし**（Claude の速度調整は `/fast` の2段階のみ）。したがって Fast は共通だが **Ultrafast は Codex 固有**。両者とも「同じコマンドをもう一度打つと Standard に戻る」「選択を CLI が保存する」挙動 |
 | `/personality` | **対応なし** | 代替: CLAUDE.md に応答スタイル指示を記述 |
 | `/diff` | `/diff` | 同等 |
 | `/review` | `/security-review` | Claude はセキュリティ特化。汎用レビューは手動指示 |
-| `/copy` | **対応なし** | 代替: `/export` でテキスト出力 |
+| `/copy` | **`/copy`（＋ `copyFullResponse` 設定）** | **2026-12-25 巡回で訂正（従来「対応なし」としていたが誤り）**: Claude Code にも `/copy` があり、既定はコードブロックのインタラクティブピッカー（`w` キーでファイル直接書き出し）。**`copyFullResponse: true`（2026-09-30 リファレンス収載）でピッカーを介さず常に応答全文コピーになる**。サンドボックス内からは `pbcopy` / `xclip` / `wl-copy` がシステムクリップボードに届かないことがあり、その場合に `/copy` が案内される。**反証は `specs/claude/configuration.md` に書かれており、外部取得なしで気づけたはずの誤り**（2026-12-20 の「Web 検索」と同型） |
 | `/mention <path>` | `@file` 構文 | Claude は `@` でファイル参照 |
 | `/permissions` | `/permissions` | 同等 |
 | `/sandbox-add-read-dir` | **対応なし** | Claude に動的サンドボックスディレクトリ追加なし |
@@ -232,11 +232,11 @@ Claude では以下の追加機能が利用可能:
 | `/debug-config` | `/config` | Claude は設定表示、Codex は診断出力 |
 | `/ps` | **対応なし** | 代替: サブエージェントは `/agents` で管理 |
 | `/mcp` | `/mcp` | 同等 |
-| `/statusline` | **対応なし** | Claude に動的ステータスライン設定なし（`statusLine` 設定で静的に設定可能） |
+| `/statusline` | **`/statusline`（同名）** | **2026-12-25 巡回で訂正（従来「対応なし。Claude に動的ステータスライン設定なし」としていたが誤り）**: Claude Code にも `/statusline` があり、**自然言語の指示を受け付けて**ステータスラインを構成する（引数なしならシェルプロンプトから自動構成）。専用の `statusline-setup` サブエージェントが担当する。`specs/claude/skills-and-commands.md` にも以前から収載済みで、**自リポジトリ内で矛盾していた** |
 | `/agent` | `/agents` | 同等（名称が微妙に異なる） |
 | `/apps` | **対応なし** | Claude にアプリ/コネクタ概念なし |
 | `/init` | `/init` | Codex は AGENTS.md 生成、Claude は CLAUDE.md 生成 |
-| `/feedback` | **対応なし** | Claude にフィードバック送信機能なし |
+| `/feedback` | **`/bug`（エイリアス `/share`）** | **2026-12-25 巡回で限定（従来「対応なし。Claude にフィードバック送信機能なし」としていたが言い過ぎ）**: 2026-12-07 に削除されたのは **`SendFeedback` ツールとドラフトカード / ドラフトキュー**（および `feedbackDrafts` / `CLAUDE_CODE_SEND_FEEDBACK`）であって、**ユーザー起点のフィードバック送信そのものは `/bug` として残っている**（送信履歴の範囲を選択し同意画面で確認してから送信。v2.1.212 より前は `/feedback` という名前でもあった）。`EndConversation` 後にロックされたセッションでも `/feedback` は使える数少ないコマンドの1つとして挙がっている。**「機能が削除された」と「その機能の自動化系だけが削除された」を混同していた** |
 | `/experimental` | **対応なし** | Claude は機能フラグを設定ファイルで管理 |
 
 ---

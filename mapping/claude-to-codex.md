@@ -114,9 +114,9 @@ model_reasoning_effort = "high"
 | `~/.claude/skills/` | `$HOME/.agents/skills/` | グローバルスキルのパスも変更 |
 | `/skills` コマンド | `/skills` コマンド | 同等。スキル一覧表示と選択 |
 | `$` メンションでスキル参照 | `$` メンションでスキル参照 | 同等 |
-| `$ARGUMENTS` 変数展開 | **対応なし** | 代替: プロンプトで直接指示を渡す |
+| `$ARGUMENTS` 変数展開（カスタムスラッシュコマンド） | **`$ARGUMENTS` ＋ `$1`〜`$9` ＋ 名前付き `$KEY`**（カスタムプロンプト。**ただし非推奨**） | **2026-12-25 巡回で訂正（従来「対応なし」としていたが誤り）**: この行は長らく Claude の**スキル**と Codex の**スキル**を比べていたが、`$ARGUMENTS` は Claude 側では**カスタムスラッシュコマンド**（`.claude/commands/*.md`）の機能であり、対応するのは Codex の**カスタムプロンプト**（`~/.codex/prompts/*.md`、`/prompts:<name>` で起動）である。Codex 側はむしろ**機能が広い** — 位置指定 `$1`〜`$9`（`$ARGUMENTS` は全部入り）、`KEY=value` 形式の名前付き `$FILE` / `$TICKET_ID`、リテラル `$` の `$$`、`argument-hint: KEY=<value>` フロントマター。**ただし公式はカスタムプロンプトを非推奨とし、スキルへの移行を案内している**ため、新規ハーネスの変換先にはスキルを選ぶこと。詳細は `specs/codex/commands.md` §カスタムプロンプト |
 | `context: fork` サブエージェント実行 | サブエージェント機能（実験的） | `[features] multi_agent = true` で有効化 |
-| `allowed-tools` フロントマター | **対応なし** | 代替: `approval_policy` で全体制御 |
+| `allowed-tools` フロントマター | **対応なし** | 代替: `approval_policy` / サンドボックス / `features.*` で全体制御。**2026-12-25 巡回で裏取り済み**: Codex のカスタムプロンプトのフロントマターは `description` と `argument-hint` の2キーのみで、スキル側にもツール制限の口はない（`specs/codex/commands.md` §1.8）。**この行は正しい**ので、`selfcheck` が `allowed-tools` を疑いとして挙げても再調査不要 |
 | 動的コンテキスト注入 (`` !`command` ``) | **対応なし** | 代替: シェルスクリプトで事前にコンテキストを生成し、プロンプトに含める |
 | バンドルスキル多数 | **バンドル2種**（`skill-creator`, `skill-installer`） | **2026-12-14 訂正**: 従来「3種（+`openai-docs`）」としていたが、公式が SYSTEM スコープとして挙げるのは2種のみ。`openai-docs` は `$skill-installer` で導入する Personal スキル。Claude の方がバンドルスキルは豊富 |
 | 初期スキルリストのコンテキスト予算 **なし**（明示的な設定キーは存在しない） | **`skills.max_context_tokens`**（既定: コンテキストウィンドウの 2% / 不明時 8,000 文字、上限 10,000 トークン） | **2026-12-14 巡回で追加。変換時の最重要注意点**。Codex は予算超過時に **description を短縮 → さらにスキルを初期リストから省略して警告**するため、**Claude 側で問題なく動いていた大量スキル構成をそのまま Codex に移すと、一部スキルが暗黙マッチングの候補から消える**。移行時は (a) `skills.max_context_tokens = 10000` に引き上げ、(b) スキル数を絞る、(c) description を短縮しトリガー語を先頭に寄せる、のいずれか／組み合わせを行い、`/skills` で全スキルが初期リストに載っているか警告の有無を確認すること |
@@ -141,7 +141,7 @@ model_reasoning_effort = "high"
 | `/status` | `/status` | 同等 |
 | `/init` | `/init` | Claude は CLAUDE.md 生成、Codex は AGENTS.md 生成 |
 | `/plan` | `/plan` | 同等 |
-| `/export` | **対応なし** | 代替: `codex exec --output-last-message` で最終出力を保存 |
+| `/export` | **`/export`（0.148.0+）** | **2026-12-25 巡回で訂正（従来「対応なし」としていたが誤り）**: Codex にも同名の `/export` があり、**会話全体を Markdown へエクスポート**してクリップボードコピーか新規ファイル保存を選べる（`specs/codex/commands.md` に以前から収載済みで、**mapping 側だけが取り残されていた**）。なお 0.180.0 で**履歴の部分ロード時にメッセージを黙って落とす不具合が修正**されている（#68976）ため、長い会話の書き出しに使うなら 0.180.0 以降を前提にすること |
 | `/memory` | **`/memories`** | **2026-12-20 巡回で訂正**。現在のチャットについて「既存メモリを使うか」「このチャットを将来のメモリ生成に使うか」を制御（§9 参照） |
 | `/effort` | **`/model`（推論レベルの選択を含む）＋ `config.toml` の `model_reasoning_effort`＋ `codex exec --effort` / `codex review --effort`（0.180.0+）** | **2026-12-23 巡回で訂正（従来「対応なし」としていたが誤り）**: Codex の `/model` は**モデルと推論レベルを同じピッカーで選択・変更する**（`specs/codex/commands.md`）。レベルは `minimal`〜`xhigh` に加え `max` / `ultra`（`specs/codex/configuration.md`）。**自リポジトリ内で裏が取れた**。なお Claude 側は v2.1.354 で **`Shift+Up` / `Shift+Down`（および `Ctrl+X =` / `Ctrl+X -`）のキーボードショートカット**が加わり、`/effort` を開かずに1段ずつ上下できるようになった（`chat:increaseEffort` / `chat:decreaseEffort` でリバインド可能）。Codex に同等のショートカットは無い |
 | `/cost` | `/status` | Codex の `/status` にトークン使用量が含まれる |
@@ -153,7 +153,7 @@ model_reasoning_effort = "high"
 | `/agents` | `/agent` | 同等（名称が微妙に異なる） |
 | `/skills` | `/skills` | 同等。両方ともスキル一覧を表示 |
 | `/batch` | **対応なし** | 代替: `codex exec` をシェルスクリプトで並列実行 |
-| `/btw` | **対応なし** | 代替: 通常のプロンプトで質問 |
+| `/btw` | **`/btw`（同名・同趣旨）** | **2026-12-25 巡回で訂正（従来「対応なし」としていたが誤り）**: Codex にも `/btw` があり、**サイドチャットを開く**（`specs/codex/commands.md` に「Claude Code の `/btw` と同名・同趣旨」と以前から明記されており、**mapping 側だけが取り残されていた**）。Codex 側には `/side` もある |
 | `/rewind` | **対応なし** | Codex にチェックポイント機能なし |
 | `/voice` | **対応なし** | Codex に音声入力なし |
 
@@ -365,7 +365,7 @@ args = ["-y", "@playwright/mcp@latest"]
 | Claude Code | Codex CLI | 備考 |
 |:--|:--|:--|
 | プロファイル | プロファイル (`[profiles.*]`) | 同等。Codex は `--profile` フラグで切替 |
-| プラグインシステム | **対応なし** | Codex にプラグイン概念なし |
+| プラグインシステム | **あり（ChatGPT / Codex 共通のプラグインディレクトリ）** | **2026-12-25 巡回で訂正（従来「対応なし。Codex にプラグイン概念なし」としていたが誤り）**: プラグインは**スキルと MCP サーバーをまとめた再利用可能なワークフロー**で、ChatGPT と Codex は**単一の universal plugin directory を共有**する。**Codex CLI にもプラグインブラウザがある**（Codex 環境向け）。**ただし提供面が割れている** — ChatGPT は web / デスクトップ / モバイル、Codex は**ChatGPT デスクトップアプリ**、Codex CLI はプラグインブラウザのみ、**IDE 拡張は非対応**。`Desktop only` 印のプラグインは web で発見できてもインストール・利用にデスクトップアプリが要る。**2026-12-20 巡回で「プラグインは Claude 固有」を誤りと記録しながら、訂正したのは別ファイルだけでこの行は残っていた**（「訂正は1ファイルで閉じない」の4例目） |
 | デスクトップアプリ連携 (`/desktop`) | `codex app`（macOS のみ） | 部分的対応 |
 | IDE連携 (`/ide`) | IDE拡張（設定共有） | Codex は IDE と設定ファイルを共有 |
 | Web検索 | `web_search` 設定 | **2026-12-22 訂正**: Codex は **`disabled` / `cached` / `indexed` / `live` の4段階**（管理側の `allowed_web_search_modes` が許す値も同じ4値。`disabled` は常に許可され、空リストは実質 `disabled` のみ）。従来「3段階」としていたのは誤り |
