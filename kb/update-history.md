@@ -1,5 +1,96 @@
 # harness-harness 更新履歴
 
+## 2026-12-25 — 巡回: 前回収載した Codex の既定挙動を撤回。mapping/ の誤り 11 件を訂正
+
+### 回の規模
+
+追跡 239 URL のうちハッシュが動いたのは 21 件、**そのうち実変更のある `.md` は2件だけ**（`code.claude.com/docs/en/changelog.md` と `desktop-ios-simulator.md`）。`llms.txt` は**両ソースともバイト単位で同一**で索引への増減なし（索引 449 / 未追跡 236 / `excluded` 差引後 **0**）。Codex 側は `.md` の実変更ゼロ、安定版も 0.180.0 のまま。**新着としては通算でもっとも軽い回**。
+
+**そのぶんを積み残しの消化と自リポジトリ内の矛盾の解消に充てた。** 未突合は **79 → 75**（正味 −4）。
+
+### Phase 0: 前回導入した仕組みの検算 — PASS（通算3回連続）
+
+`selftest` が検算する機構は4つ（`excluded` / `claims` / `recent` / `probes`）とも PASS。`excluded` は 236 件の未追跡を全吸収し、パターン別の内訳も確認して設計中核ページを飲み込んでいないことを確かめた。
+
+**`recent` に本文ディレクトリ引数を追加した。** 既定の `.patrol-cache/md/` は**前回巡回時点の本文**なので、撤回の判定に使うと「前回も今回も載っている」しか言えない。巡回中は今回取得した `pages/` を渡す（`recent 2026-12-24 <W>/pages`）。
+
+### Phase 0.5: 前回収載した 21 件の再読 — 識別子照合では 0 件、しかし実際には1件が誤りだった
+
+`recent 2026-12-24` は **21 行すべてを `OK`**（`GONE` 0 件 / `KEY?` 1 件）と判定した。`KEY?` の1件（`EndConversation` の提供条件から VS Code 拡張パネルが外れた件）は人手で確認し、現行本文でも維持されていた。
+
+**しかし `OK` のうち1件は、主張の向きが誤っていた。** → 下記「最大の反省」。
+
+### 今回の最大の反省: `recent` の識別子照合は「撤回検出の下限」であって「主張の正しさ」を見ていない
+
+**撤回した事実**: 2026-12-24 に `specs/codex/configuration.md` へ「**eligible な `workspace-write` セッションが automatic approval review を既定にする**（0.180.0 / #68884）」を収載し、「**`-s workspace-write` で回している既存の非対話ハーネスは、フラグを変えていなくても承認の通り方が変わりうる**」という警告まで書いた。**これは CLI には当てはまらない。**
+
+公式本文は**2ページが一致して CLI の既定は手動レビューのままだと明言**している:
+
+- `config-file/config-reference.md` の `approvals_reviewer`: 「**The CLI uses `user` unless configuration or policy overrides it. On desktop, Codex defaults to `auto_review`**」
+- `sandboxing/auto-review.md`: 「**The CLI asks you to review requests unless your configuration or a managed policy selects another reviewer**」
+
+#68884 が変えたのは**デスクトップ（ChatGPT アプリ）側の既定**である。
+
+> **学び①（判断の誤り）**: 前回は**同じ行に「本文は逆のことを書いており changelog と真正面から食い違っている（次回要確認）」と自分で疑義を書き添えたうえで、changelog 1行の側を本文として採用した**。**公式本文2ページが一致していて changelog の要約1行だけが食い違うなら、本文を採る。** changelog の要約は製品横断で書かれており、CLI / デスクトップの区別が落ちる。
+
+> **学び②（仕組みの限界）**: この誤りは `recent` で **`OK`** と判定された。`approvals_reviewer` という識別子は本文に存在するからである。**識別子の生存確認は「節ごと消えた」ことしか捕まえられず、「主張の向きが反転した」ことは捕まえられない。** 0 件一致を疑う手順を4回積み上げてきたが、**今回の失敗モードは「照合が通ってしまう」側**だった。→ **自分で「要確認」と書き添えた行は、識別子照合が `OK` でも必ず本文を読み直す**ことを Phase 0.5 の手順に加えた。
+
+### 反省2: 「specs/ 内だけで反証できる誤り」が5回の巡回を素通りしていた → 判定をコードに移した
+
+2026-12-20 に「Web 検索は Claude 側になし」という誤りを見つけたとき、反証は `specs/claude/tools.md` に3箇所あり**外部取得は一切不要だった**。そこで「**まず `specs/` 内で裏が取れないかを先に見る**」という手順を書いたが、**散文のままだったため機能せず、今回同じ原因の誤りが5件まとめて出た**（`/copy` / `/statusline` / `/export` / `/btw` / `mcp_tool` ハンドラ / `async`）。
+
+> **学び**: これは `excluded` の不発 / `claims` の完全一致 / `recent` のマーカー漏れ / 使い捨て `grep` の偽 0 と**同じ失敗モードの5例目**で、**対象が「散文で書いた照合手順」であることまで前回と同じ**。スキルに「〜を先に見る」と書いた時点で解決したことにしていた。
+
+→ **`scripts/patrol-triage.py selfcheck` を追加した。** `mapping/` の「相手側になし」断定行について、主題セルのバッククォート識別子が**反対側の `specs/` に載っていないか**を機械的に照合する。
+
+**この機構も、追加した直後に2度 MISS を出して自分のバグを捕まえた**:
+
+1. `probes()` が先頭の `/` を剥がすことを忘れ、回帰ケースを `/copy` の形で書いていた
+2. 最初の実装は剥がした形での部分一致だったため、`codex` / `command` / `sandbox` / `memory` のような一般語がどこにでも当たり**24 件中 10 件以上が偽陽性**になった → バッククォートごとの完全な字面に変更して 10 件に圧縮
+
+**さらに回帰ケース自体を作り直した。** 当初は「live な `mapping/` に `/copy` 行が残っていれば挙がること」で固定したが、**その行を訂正した瞬間に MISS になった**。**直したら壊れる回帰ケースは回帰ケースではない** — データではなく**判定関数を合成行で試す**形に変えた（反証ありで挙がる / 反証なしで挙げない / 否定していない行は対象外、の4ケース）。
+
+### 訂正した `mapping/` の誤り 11 件
+
+| 行 | 従来 | 実際 | 反証の在処 |
+|:--|:--|:--|:--|
+| `claude-to-codex:368` プラグインシステム | 対応なし（概念なし） | **あり**。ChatGPT と Codex が単一の universal plugin directory を共有し、**Codex CLI にもプラグインブラウザがある**（IDE 拡張のみ非対応） | 外部（`plugins.md`）＋ 自リポジトリが既に `codex-plugin-cc` を参照 |
+| `claude-to-codex:117` `$ARGUMENTS` | 対応なし | **あり、かつ Codex の方が広い**（`$1`〜`$9` / `$ARGUMENTS` / 名前付き `$KEY` / `$$` / `argument-hint`）。対応先はスキルではなく**カスタムプロンプト** | 外部（`custom-prompts.md`） |
+| `claude-to-codex:144` `/export` | 対応なし | **あり**（0.148.0+。会話全体を Markdown へ） | **`specs/codex/commands.md` に収載済みだった** |
+| `claude-to-codex:156` `/btw` | 対応なし | **あり** | **`specs/codex/commands.md` に「Claude Code の `/btw` と同名・同趣旨」と明記されていた** |
+| `codex-to-claude:222` `/copy` | 対応なし | **あり**（＋ `copyFullResponse` 設定） | **`specs/claude/configuration.md`** |
+| `codex-to-claude:235` `/statusline` | 対応なし | **あり**（自然言語で構成。`statusline-setup` サブエージェント） | **`specs/claude/skills-and-commands.md`** |
+| `codex-to-claude:239` `/feedback` | Claude にフィードバック送信機能なし | **言い過ぎ**。削除されたのは `SendFeedback` ツールとドラフトキューで、**ユーザー起点の送信は `/bug`（エイリアス `/share`）として存続** | **`specs/claude/tools.md`** |
+| `codex-to-claude:166` + `shared-concepts:246` `mcp_tool` ハンドラ | 相当なし / Codex 固有 | **共通**。Claude も `type: "mcp_tool"` を持つ（5種のハンドラの1つ） | **`specs/claude/hooks.md`** |
+| `codex-to-claude:167` + `shared-concepts:249` `async` | 相当なし / Codex 固有 | **共通**。Claude も `"async": true`（command 限定）。**ガード用途に使えない制約まで同じ** | **`specs/claude/hooks.md`** |
+| `shared-concepts:204-206` `allowed-tools` / `context: fork` / 動的コンテキスト | **未確認** ×3 | **いずれも Codex 側になし**と確定（カスタムプロンプトのフロントマターは `description` と `argument-hint` の2キーのみ） | 外部（`custom-prompts.md`） |
+| `codex-to-claude` `/fast` | — | **補足**: Codex には `/ultrafast` もあり**こちらは Claude 側に相当なし** | 外部（`speed.md`） |
+
+**11 件中 6 件は外部取得が一切不要で、自リポジトリ内で真正面から矛盾していた。**
+
+### 新規収載
+
+- **Codex のカスタムプロンプト（`specs/codex/commands.md` §1.8）** — `~/.codex/prompts/<name>.md`、`/prompts:<name>` で起動、`description` / `argument-hint` フロントマター、`$1`〜`$9` / `$ARGUMENTS` / 名前付き `$KEY` / `$$`、**トップレベルの `.md` のみ走査**、**反映に再起動が必要**。**公式は非推奨としスキルへの移行を案内**（明示呼び出し必須・リポジトリ共有不可が理由）。**この機構は specs にも mapping にも1行も無かった**一方で、mapping は `$ARGUMENTS` を「対応なし」と断定していた
+- **`/ultrafast`（`specs/codex/commands.md`）** — GPT-6.2 Astra / 対応版 Sol、**Standard の最大 4.5 倍**。あわせて `/fast` の記載を訂正（従来の「`/fast [on|off|status]`」「GPT-5.4」はどちらも裏が取れず陳腐化。実際は**同じコマンドを再度打つと Standard に戻り、選択は CLI が保存される**）
+- **0.180.0 の新規 `codex exec` フラグ名** — `--service-tier`（#68914）/ `--approvals-reviewer`（#68935）/ `--web-search`（#68944）。**前回は「フラグ名は changelog に記載がない」と記録して1行に畳んでいたが、同じ GitHub リリース本体の PR 一覧セクションに名前がそのまま書かれていた**（要約セクションだけ読んで打ち切った＝2026-12-17 の「ステータスコード単体を結論の根拠にしない」と同型）。メモリ読み取り制御（#68947）だけは PR 一覧にも名前がなく未特定
+- **v2.1.358（2026-12-24）** — Windows の auto モードが Git Bash の「対象を書き出さない `rm`」（`cd out && rm -rf *`）を確認・拒否ではなく検査するよう改善
+- **iOS Simulator のデバイスアクセスで渡るデータ** — 「スクリーンショットに加えて**画面上の要素のテキストなどのアプリのデバッグデータ**」が Claude に渡るという一文が追加。`disableMobileSimulatorTools` の項に収載
+
+### 決着させた前回の警報: MCP の自動再試行は機構が健在
+
+2026-12-24 に「`errors` ページから『安全と宣言されたツールは自動で1回再試行する』の一文が削除された＝**機能削除の疑い**」として記録し、次回の両ページ再確認を TODO にしていた。**今回決着した: 機構は失われていない。** `mcp` ページの「Mark tools that are safe to call twice」節は健在で「Claude Code can repeat such a call ... once, on a new connection」と明記しており、`errors` 側の記述は**再試行されなかった場合のエラー説明**なので**両者は矛盾していない**。削除された一文は因果のクロスリファレンスであって機構の宣言ではなかった。**`idempotentHint` / `readOnlyHint` を付けた前提は維持してよい。**
+
+> **手順上の教訓**: 前回は `errors` ページの `-` 側だけを見て結論した。**削除された一文が「機能の宣言」か「他ページへの説明的な言及」かは、その機能を一次に定義しているページを読まないと決まらない。** 削除を検出したら、一次定義ページの特定と読解までを1セットにすること。
+
+### 次回以降の TODO
+
+- **changelog 先行のまま本文未収載**（毎回 `grep -rl` で本文入りを確認し、入ったら注記を外す）: Codex 0.180.0 の `--effort` / `--verbosity` / `--reasoning-summary` / `--service-tier` / `--approvals-reviewer` / `--web-search`、メモリ読み取り制御（#68947、**フラグ名自体が未特定**）、host feature policy のキー名
+- **Phase 0.5 で優先的に読み直す行**: 今回「撤回」「決着」「訂正」と書いた行すべて。**とくに `specs/codex/configuration.md` の auto-review 撤回注記**（一度反転した箇所は再反転しやすい）
+- **未突合 75 件の消化**。3回連続で「積み残しを1枚めくるたびに specs の誤りが出る」状態が続いており、今回も4枚めくって**11 件の訂正と2件の新規収載**が出た。**新規ページ追加はゼロに保ち消化に専念する**（索引突合は実施済み、`excluded` 差引後 0 件）
+- `--web-search` と既存の `--search` の関係（本文未収載）
+
+---
+
 ## 2026-12-24 — 巡回の自己評価と patrol-docs スキルへの反映
 
 `logs/evaluations/2026-12-24-patrol-docs-feedback.md` に自己評価を記録し、`.claude/skills/patrol-docs/SKILL.md` と `scripts/patrol-triage.py` に反映した。

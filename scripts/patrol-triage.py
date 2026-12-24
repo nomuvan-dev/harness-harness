@@ -10,7 +10,8 @@ patrol-docs スキルの散文手順を実行可能にしたもの。スキル�
   python3 scripts/patrol-triage.py untracked <index_urls.txt>
   python3 scripts/patrol-triage.py targets
   python3 scripts/patrol-triage.py claims [keyword ...]
-  python3 scripts/patrol-triage.py recent <YYYY-MM-DD>
+  python3 scripts/patrol-triage.py recent <YYYY-MM-DD> [本文ディレクトリ]
+  python3 scripts/patrol-triage.py selfcheck
   python3 scripts/patrol-triage.py selftest
 """
 import fnmatch
@@ -174,10 +175,18 @@ def probes(line):
     return out
 
 
-def _md_corpus():
-    """`.patrol-cache/md/` の本文を1本の文字列として返す（照合用）。"""
+def _md_corpus(root=None):
+    """本文を1本の文字列として返す（照合用）。
+
+    既定は `.patrol-cache/md/`（＝前回巡回時点の本文）だが、**撤回の判定に
+    使えるのは今回取得した本文のほうである**。巡回中は作業ディレクトリの
+    `pages/` を渡すこと（2026-12-25 巡回で追加。前回値で照合すると
+    「前回も今回も載っている」しか言えず、撤回を 1 件も検出できない）。
+
+      python3 scripts/patrol-triage.py recent 2026-12-24 <W>/pages
+    """
     buf = []
-    for f in sorted(glob.glob(os.path.join(MD_CACHE, "*"))):
+    for f in sorted(glob.glob(os.path.join(root or MD_CACHE, "*"))):
         try:
             buf.append(io.open(f, encoding="utf-8", errors="replace").read())
         except OSError:
@@ -185,7 +194,7 @@ def _md_corpus():
     return "\n".join(buf)
 
 
-def recent(date):
+def recent(date, corpus_root=None):
     """前回の巡回で収載した事実を、次の回に読み直すための照合。
 
     2026-12-24 巡回の反省: この確認を、ファイル名と検索文字列をその場で
@@ -210,9 +219,11 @@ def recent(date):
         print("  → 0 件。日付の書式かマーカーの付け方を疑うこと"
               "（収載時は『YYYY-MM-DD 巡回で収載』と書く）。")
         return
-    corpus = _md_corpus()
+    corpus = _md_corpus(corpus_root)
+    print(f"  照合に使う本文: {corpus_root or MD_CACHE}"
+          f"{'' if corpus_root else '（＝前回時点。巡回中は今回取得した pages/ を渡すこと）'}")
     if not corpus:
-        print(f"  → {MD_CACHE} が空。先に本文を取得・保存すること"
+        print(f"  → {corpus_root or MD_CACHE} が空。先に本文を取得・保存すること"
               "（照合なしで列挙だけ出す）。")
     suspect, checked, nokey = [], 0, 0
     for f, ln, line in rows:
@@ -237,6 +248,93 @@ def recent(date):
         if suspect:
             print("  → 撤回を疑う前に、まず識別子の綴りと本文キャッシュの"
                   "鮮度を疑うこと（偽の 0 を 2026-12-24 に実際に出した）。")
+
+
+# mapping/ の「相手側には無い」という断定を、**自リポジトリの specs/ だけで**
+# 反証できないか機械的に調べる（2026-12-25 巡回で追加）。
+#
+# 2026-12-20 に「Web 検索は Claude 側になし」という誤りを見つけたとき、
+# 反証は `specs/claude/tools.md` に3箇所あった＝**外部取得は一切不要だった**。
+# それを「まず specs/ 内で裏が取れないかを先に見る」という散文の手順に
+# したが、2026-12-25 に同じ原因の誤りが **4 件**見つかった
+# （`/copy` / `/statusline` / プラグイン / `$ARGUMENTS`）。うち `/copy` と
+# `/statusline` は specs/claude/ に反証が書いてあり、**散文の手順では
+# 5 回の巡回を素通りした**。判定をコードに移す。
+#
+# 方向: codex-to-claude.md の「Claude に〜なし」は specs/claude/ を、
+# claude-to-codex.md の「対応なし」は specs/codex/ を反証の探し先にする。
+BACKTICK_RE = re.compile(r"`([^`]+)`")
+NEGATION_RE = re.compile(r"対応なし|相当なし|機能なし|なし|不可|存在しない")
+OPPOSITE_SPECS = {
+    "mapping/codex-to-claude.md": "specs/claude",
+    "mapping/claude-to-codex.md": "specs/codex",
+}
+
+
+def _specs_corpus(d):
+    buf = []
+    for f in sorted(glob.glob(os.path.join(d, "*.md"))):
+        # changelog は過去版の羅列で、現行機能の裏取りにはならない。
+        if f.endswith("changelog.md"):
+            continue
+        buf.append(io.open(f, encoding="utf-8", errors="replace").read())
+    return "\n".join(buf)
+
+
+def selfcheck_rows():
+    """(ファイル, 行番号, 識別子, 反証が載っている specs) を返す。"""
+    corpora = {d: _specs_corpus(d) for d in set(OPPOSITE_SPECS.values())}
+    out = []
+    for f, specs_dir in OPPOSITE_SPECS.items():
+        if not os.path.exists(f):
+            continue
+        for _subject, ln, line in claim_rows(f):
+            ident = negated_ident(line, corpora[specs_dir])
+            if ident:
+                out.append((f, ln, ident, specs_dir))
+    return out
+
+
+def negated_ident(line, corpus):
+    """「相手側になし」と言っている行のうち、corpus に反証がある識別子を返す。
+
+    照合は **バッククォートごと**の完全な字面で行う。probes() の剥がした形
+    （`/copy` → `copy`）で部分一致させた最初の実装は、`codex` / `command` /
+    `sandbox` / `memory` のような一般語がどこにでも当たって 24 件中 10 件
+    以上が偽陽性になった。偽陽性だらけの一覧は読まれなくなる。
+    """
+    cells = [c.strip() for c in line.strip().strip("|").split("|")]
+    if len(cells) < 2 or not NEGATION_RE.search(cells[1]):
+        return None
+    # 主題セル（第1セル）の識別子だけを使う。備考欄の語は
+    # 「代替: ...」の提案なので反証の対象ではない。
+    for ident in BACKTICK_RE.findall(cells[0]):
+        if PROBE_SKIP.match(ident) or len(ident) < 4:
+            continue
+        if "`" + ident + "`" in corpus:
+            return ident
+    return None
+
+
+def selfcheck():
+    rows = selfcheck_rows()
+    print(f"mapping/ の「相手側になし」断定のうち、specs/ 内に反証がある疑い: "
+          f"{len(rows)} 件")
+    if not rows:
+        print("  → 0 件。NEGATION_RE と probes() の抽出が効いているか "
+              "selftest で確かめること（0 件は『無い』と『拾えていない』を"
+              "区別しない）。")
+    for f, ln, ident, d in rows:
+        print(f"  SUSPECT {f}:{ln}  識別子 `{ident}` は {d}/ に記載あり")
+    print("  → 各件、specs/ 側の記述を読んで本当に存在するかを確かめること"
+          "（同名の別概念や、廃止済み機能の記録というケースがある）。")
+    print("  既知の偽陽性（2026-12-25 時点で調査済み。再調査不要）: "
+          "`AGENTS.override.md`（specs の記述はどちらも「相手側は読まない」と"
+          "明言する注記）/ `/sandbox`・`Notification`（specs 内の対比表で"
+          "相手プラットフォーム側の列に現れただけ）/ `allowed-tools`"
+          "（specs の記述が「存在しない」と書いている）。"
+          "**この判定は『字面が specs にある』までしか見ず、"
+          "肯定か否定かを読まない**。")
 
 
 def selftest():
@@ -300,6 +398,34 @@ def selftest():
           f"版数・URL・日付の除外 -> {'OK' if pskip else 'MISS'}")
     bad += 0 if (pok and pskip) else 1
 
+    # selfcheck(): mapping の断定を specs/ だけで反証できるか
+    # （2026-12-25 巡回で追加）。`/copy` と `/statusline` は specs/claude/ に
+    # 反証が書いてあったのに散文の手順では 5 回素通りした実例なので、
+    # この2件が挙がることを毎回確かめる。
+    # selfcheck の回帰ケースは **合成行**で固定する。最初は「live な
+    # mapping/ に `/copy` 行が残っていれば挙がること」で書いたが、
+    # **その行を訂正した瞬間に MISS になった** — 直したら壊れる回帰ケースは
+    # 回帰ケースではない。データではなく判定関数を試すこと。
+    sc_cases = [
+        # (行, 反証コーパス, 期待する識別子)
+        ("| `/copy` | **対応なし** | 代替: `/export` でテキスト出力 |",
+         "| `/copy` | コードブロックのピッカー |", "/copy"),
+        ("| `/statusline` | **対応なし** | Claude に動的ステータスライン設定なし |",
+         "| `/statusline` | ステータスラインの設定 |", "/statusline"),
+        # 反証が無ければ挙げない（偽陽性を出さない）
+        ("| `/nonexistent-cmd` | **対応なし** | 代替なし |",
+         "まったく無関係な本文", None),
+        # 否定していない行は対象外
+        ("| `/copy` | **`/copy`（同名）** | 直接対応 |",
+         "| `/copy` | コードブロックのピッカー |", None),
+    ]
+    sok = all(negated_ident(l, c) == w for l, c, w in sc_cases)
+    sc = selfcheck_rows()
+    print(f"selfcheck: 判定関数の回帰ケース {len(sc_cases)} 件 "
+          f"-> {'OK' if sok else 'MISS（抽出が壊れている）'} / "
+          f"現在の疑い {len(sc)} 件")
+    bad += 0 if sok else 1
+
     print("selftest:", "PASS" if bad == 0 else f"FAIL ({bad} 件)")
     return bad
 
@@ -308,13 +434,16 @@ def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "targets"
     if cmd == "selftest":
         sys.exit(1 if selftest() else 0)
+    if cmd == "selfcheck":
+        selfcheck()
+        return
     if cmd == "claims":
         claims(sys.argv[2:])
         return
     if cmd == "recent":
         if len(sys.argv) < 3:
             sys.exit("usage: patrol-triage.py recent <YYYY-MM-DD>")
-        recent(sys.argv[2])
+        recent(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)
         return
 
     meta = json.load(open(META))

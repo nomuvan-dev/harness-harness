@@ -201,9 +201,9 @@ servers:
 | **起動: メンション** | `$` メンション | `$` メンション | 同等 |
 | **起動: 暗黙マッチング** | サポート | サポート | 同等 |
 | **`$ARGUMENTS` 変数** | サポート | **未確認** | Claude では確実にサポート |
-| **`allowed-tools` フロントマター** | サポート | **未確認** | Claude 固有の可能性 |
-| **`context: fork` フロントマター** | サポート | **未確認** | Claude 固有の可能性 |
-| **動的コンテキスト** | `` !`command` `` | **未確認** | Claude 固有の可能性 |
+| **`allowed-tools` フロントマター** | サポート | **なし** | **2026-12-25 巡回で確定（従来「未確認」）**: Codex のカスタムプロンプトのフロントマターは `description` と `argument-hint` のみで、ツール制限の口はない。Codex 側は `approval_policy` / サンドボックスで全体制御するしかない |
+| **`context: fork` フロントマター** | サポート | **なし**（別機構のサブエージェントはある） | **2026-12-25 巡回で確定（従来「未確認」）**: カスタムプロンプトにフォーク実行の指定はない。Codex でサブエージェントに投げたい場合は `~/.codex/agents/*.toml` のカスタムエージェント（§サブエージェント）を使う別経路になる |
+| **動的コンテキスト** | `` !`command` `` | **なし** | **2026-12-25 巡回で確定（従来「未確認」）**: Codex のカスタムプロンプトが解決するのはプレースホルダ（`$1`〜`$9` / `$ARGUMENTS` / 名前付き `$KEY` / `$$`）だけで、コマンド実行結果の埋め込みはない。事前にシェルスクリプトでコンテキストを生成して引数で渡すこと |
 | **MCP 依存自動インストール** | デフォルト有効 | `skill_mcp_dependency_install = true`（stable） | 同等 |
 
 ### 9.1 Skills の抽象化方針
@@ -243,10 +243,10 @@ Skills は両プラットフォームで最も互換性の高い概念の一つ:
 | **PreSkillShellCommand** | サポート（v2.1.332+） | なし | **Claude 固有**（2026-12-13 巡回で追加）。スキル / コマンドのインライン shell コマンドをロード時に拒否する。Codex 側の代替は `PreToolUse` ＋ `onFailure = "block"`（0.173.0+）でツール実行段階で止めること |
 | **Notification 等の UI 系** | サポート | なし | Claude 固有 |
 | **ハンドラ: Command** | サポート | サポート | **共通**。Codex は `commandWindows` で OS 分岐可 |
-| **ハンドラ: mcp_tool** | なし | サポート（0.148.0+） | Codex 固有。Claude は command / Agent で代替 |
+| **ハンドラ: mcp_tool** | **サポート** | サポート（0.148.0+） | **2026-12-25 巡回で訂正（従来「Claude はなし。Codex 固有」としていたが誤り）**: Claude Code も `type: "mcp_tool"` を持つ（`command` / `http` / `mcp_tool` / `prompt` / `agent` の5種のうちの1つ）。**共通**。ただし Claude 側は `SessionStart` / `Setup` が MCP サーバー利用可能化より前に発火するため、その回はスキップされる |
 | **ハンドラ: HTTP** | サポート | なし | Claude 固有。Codex は `mcp_tool` または command + `curl` |
 | **ハンドラ: Prompt / Agent** | サポート | 設定は受理されるが未実装 | Claude 固有 |
-| **非同期実行** | なし（同期のみ） | `async = true`（0.148.0+） | Codex 固有。起動元操作を制御できないためガード用途は不可 |
+| **非同期実行** | **`"async": true`（command のみ）** | `async = true`（0.148.0+） | **2026-12-25 巡回で訂正（従来「Claude はなし（同期のみ）。Codex 固有」としていたが誤り）**: **共通**。どちらも async では決定・ブロック・書き換えができず（Claude は `decision` / `permissionDecision` / `continue` が無効、`Interrupt` では `async` 自体が無視）、**ガード用途に使えないという制約まで同じ**。Claude 側の完了後 `additionalContext` / `systemMessage` は次の会話ターンに届く |
 | **ブロッキング制御** | 終了コード 2 でブロック | 終了コード 2 でブロック | **共通** |
 | **Managed 限定化** | `allowManagedHooksOnly` | `requirements.toml` の `allow_managed_hooks_only` | **共通**。Codex は `config.toml` では効かない |
 
