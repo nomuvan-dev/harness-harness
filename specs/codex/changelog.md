@@ -4,7 +4,23 @@
 公式: https://learn.chatgpt.com/docs/changelog
 （2026-08-15 時点で `https://developers.openai.com/codex/changelog` は上記へ 308 恒久リダイレクト）
 
-最終更新: 2026-12-25（**安定版 CLI は 0.180.0（2026-12-23）のまま**。GitHub プレリリースは **0.181.0-alpha.14 → alpha.17（2026-12-24）** まで進んだが安定版の新リリースはなし。`learn.chatgpt.com/docs/*.md` の**実変更はゼロ**（追跡中の全 `.md` がバイト単位で前回と同一、`llms.txt` も同一）。`changelog` の HTML はハッシュが動いたがビルド ID 等のノイズのみ（`.md` 版は両 URL とも 404 を再確認）。**今回の Codex 側の成果は新着ではなく、前回の収載の撤回と積み残しの消化である。**
+最終更新: 2026-12-26（**安定版 CLI は 0.180.0（2026-12-23）のまま**。GitHub プレリリースは **0.181.0-alpha.17 → alpha.22** まで進んだが安定版の新リリースはなし。`learn.chatgpt.com/docs/*.md` の**実変更はゼロ**（追跡中の全 `.md` がバイト単位で前回と同一、`llms.txt` も同一）。**したがって今回の Codex 側の成果はすべて積み残しの消化と既存記述の訂正**である。
+
+**(1) グローバルフラグの未収載 4 件を収載**（`codex-manual.md` 本文より）— **`--strict-config`**（`config.toml` に**そのバージョンが認識しないフィールド**があればエラーにする。既定は黙って無視。**specs が追う「キーの新設・改名・削除」をハーネス側で検出する唯一の公式手段**で、Claude Code 側に同等のフラグはない）／**`--local-provider <lmstudio|ollama>`**（`--oss` のプロバイダ選択。**未指定だと対話的に尋ねられるため非対話の `codex exec` では必須**）／**`--worktree`**（管理 worktree での開始。`resume` / `review` / `--ephemeral` / `--ignore-user-config` と併用不可、ローカル実行必須）／**`--approve-for-me` の別名 `--not-so-yolo`**。あわせて `--oss` の「（Ollama）」という断定を訂正し（実際は LM Studio と Ollama の2択）、`--approve-for-me` の実体が **`on-request` 承認 ＋ `workspace-write` サンドボックスの組み合わせで `--sandbox` / `--yolo` と競合する**ことを収載した。**このフラグが明示的オプトインとして存在すること自体が、2026-12-25 の「自動承認レビューは既定」撤回の裏付けになる。**
+
+**(2) 管理された worktree の実体を収載し、3回据え置かれていた検証観点を決着**（`environments/git-worktrees.md`）— 作成場所は **`$CODEX_HOME/worktrees`**（リポジトリ外なので本リポジトリの `../<repo>-wt-<branch>/` 規約と衝突しない）、**detached HEAD**（起点は選択ブランチの `HEAD`。未コミット変更も適用される）、**同一ブランチの二重チェックアウト不可**（公式の案内は Handoff で Local に移すこと）、**`.worktreeinclude`**（`.gitignore` された設定ファイルを管理 worktree にコピーさせるリポジトリルートのファイル。`AGENTS.override.md` は書かなくても自動コピー）、**既定で最新 15 個を保持し、アーカイブ時と上限超過時に自動削除。削除前にスナップショットを保存し復元できる**。**残る未決は submodule（`private/`）の初期化のみで、本文に記述がない**＝`git submodule update --init --recursive` は引き続き必要と見ておく。詳細は specs/codex/configuration.md §8.1.1
+
+**(3) スラッシュコマンド `/config` と `/app` を新規収載**（従来 specs・mapping のどちらにも存在しなかった）。`/config` はターミナル環境設定（変更は自動保存。**Sessions > Collapse turn details** で完了済みアクティビティを折り畳める）、`/app` は現在のセッションを ChatGPT デスクトップアプリで開き直す（**既収載の `/apps`＝コネクタ閲覧とは別物**）
+
+**(4) 機能成熟度ラベルの5段階を収載**（`feature-maturity.md`）— Under development / Experimental / Beta / Stable / Deprecated。`developer-commands.md` の Maturity 列の読み方であり、**docs/philosophy.md の「実験的機能は積極利用」が Under development を含まないことの公式な根拠**になる。specs/codex/commands.md §2.3.1
+
+**(5) `[tui]` の未収載キー群を収載**（`tui.theme` / `tui.fullscreen_transcript` / `tui.vim_mode_default` / `tui.raw_output_mode` / `tui.collapse_turn_details` ほか。**いずれも対話 TUI 専用で `codex exec` には効かない**ため、詳細は config-reference 参照に留めた）
+
+**(6) 積み残しの確認結果** — `--web-search` は**今回も公式本文に未収載**（グローバルフラグ表にあるのは `--search` のみ）。**host feature policy のキー名も本文に未収載**（`config-reference.md` に `feature_policy` / `host_feature` / `release_stage` を含むキーは存在せず、あるのは `features.*` の個別トグルのみ。次回は `enterprise/managed-configuration.md` を当たる）
+
+以下は 2026-12-25 巡回時の記録。）
+
+前回: 2026-12-25（**安定版 CLI は 0.180.0（2026-12-23）のまま**。GitHub プレリリースは **0.181.0-alpha.14 → alpha.17（2026-12-24）** まで進んだが安定版の新リリースはなし。`learn.chatgpt.com/docs/*.md` の**実変更はゼロ**（追跡中の全 `.md` がバイト単位で前回と同一、`llms.txt` も同一）。`changelog` の HTML はハッシュが動いたがビルド ID 等のノイズのみ（`.md` 版は両 URL とも 404 を再確認）。**今回の Codex 側の成果は新着ではなく、前回の収載の撤回と積み残しの消化である。**
 
 **(1)【撤回】2026-12-24 に収載した「eligible な `workspace-write` セッションが automatic approval review を既定にする」は、CLI には当てはまらない。** 公式本文2ページが一致して **CLI の既定は手動レビュー（`approvals_reviewer = "user"`）のまま**だと明言している（`config-reference.md`: 「The CLI uses `user` unless configuration or policy overrides it. On desktop, Codex defaults to `auto_review`」／`auto-review.md`: 「The CLI asks you to review requests unless your configuration or a managed policy selects another reviewer」）。**#68884 が変えたのはデスクトップ側の既定。** 前回は同じ行に「本文と changelog が真正面から食い違っている（次回要確認）」と自分で書き添えながら、**本文2ページではなく changelog 1行の側を採用して「既存の非対話ハーネスの承認の通り方が変わりうる」という誤った警告まで出していた**。**既存ハーネスへの影響はない。**
 

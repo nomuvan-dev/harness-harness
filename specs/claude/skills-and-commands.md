@@ -368,7 +368,7 @@ Claude Code に同梱されるスキル:
 | `/security-review` | セキュリティ脆弱性分析 |
 | `/review [effort] [flags] [target]` | **v2.1.223 以降は `/code-review` のエイリアス**（同じ effort レベル・フラグ・ターゲットを受け付け、レベル省略時は最後にタイプした low〜max レベルを再利用）。それ以前は独立コマンドで、GitHub PR の単一パス読み取り専用レビュー（引数なしでオープン PR 一覧から選択。v2.1.186〜v2.1.201 は `/code-review medium` と同じマルチエージェントエンジン） |
 | `/dataviz` | チャート・ダッシュボード設計ガイダンススキル（カラーパレットバリデータ付き）（v2.1.198） |
-| `/commit-push-pr` | **2026-11-05 巡回で再確認: 公式 commands リファレンスに引き続き収載なし**（2026-11-03 に一覧から消失、削除済みコマンド表＝`/pr-comments` / `/vim` / `/ultraplan` にも履歴記載なし。2日連続の不在のため整理ミスではなく削除とみなす）。commit→push→PR作成。v2.1.206 でリポジトリの push remote（`remote.pushDefault` または唯一のremote）への `git push` を自動許可。v2.1.229 で `--force`/`--amend`/`--no-verify` 等の危険フラグを含む git/gh コマンドは自動承認しないよう変更 |
+| `/commit-push-pr` | **2026-11-05 巡回で再確認: 公式 commands リファレンスに引き続き収載なし**（2026-11-03 に一覧から消失、削除済みコマンド表＝`/pr-comments` / `/vim` / `/ultraplan` にも履歴記載なし。2日連続の不在のため整理ミスではなく削除とみなす）。**2026-12-26 巡回で決着。以降この件を未決として扱わないこと**: 今回取得した全 239 本文のうち `commit-push-pr` の字面を含むのは `changelog.md` の過去リリース行3件だけで（v2.1.20 / v2.1.206 / v2.1.229）、`code.claude.com/docs/.well-known/search` のサイト横断検索でも changelog 以外に当たらなかった。**`specs/claude/changelog.md` の 2026-11-03 の回の要約に残る「削除か整理か不明。次回巡回で要確認」は本行で解決済み**（あちらは過去回の記録なので書き換えない）。commit→push→PR作成。v2.1.206 でリポジトリの push remote（`remote.pushDefault` または唯一のremote）への `git push` を自動許可。v2.1.229 で `--force`/`--amend`/`--no-verify` 等の危険フラグを含む git/gh コマンドは自動承認しないよう変更 |
 | `/changelog` | **v2.1.345 で `/release-notes` から改名**（旧名も引き続き有効。2026-12-13 巡回で反映）。**最後の更新以降の変更**を表示し、検索できる（従来はインタラクティブバージョンピッカー付きの変更ログ表示） |
 | `/sandbox` | サンドボックスモード切替 |
 | `/schedule [description]` | クラウドスケジュールタスク（旧称 routines）の作成・更新・一覧・実行。直近の実行履歴も対話で確認可。エイリアス `/routines`（2026-11-05 commands リファレンスで確認） |

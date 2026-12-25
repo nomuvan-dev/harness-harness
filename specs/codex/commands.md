@@ -1,6 +1,8 @@
 # OpenAI Codex CLI コマンド仕様
 
-最終更新: 2026-12-13（巡回更新。0.172.0〜0.177.3 を反映: **`codex --cloud` / `codex resume --cloud` / `codex exec --cloud`**、**レガシー `codex cloud` / `codex apply` の削除**、**`-c` / `--config` の非推奨化**、`/status` のタブ化レポート、`/diff` の worktree 全体表示、`/plugins`、スラッシュコマンド引数の Tab 補完）
+最終更新: 2026-12-26（巡回更新。**新リリースなし（0.180.0 のまま）。本文の実変更もゼロで、全件が積み残しの消化と既存記述の訂正**: グローバルフラグ **`--strict-config` / `--local-provider` / `--worktree` / `--not-so-yolo`** を新規収載、**`--oss` の「（Ollama）」断定を訂正**（実際は LM Studio と Ollama の2択で未指定なら対話的に尋ねられる）、**`--approve-for-me` の実体**（`on-request` ＋ `workspace-write` の組み合わせ、`--sandbox` / `--yolo` と競合）を収載、スラッシュコマンド **`/config` / `/app`** を新規収載、**§2.3.1 機能成熟度ラベル**を新設、**`--web-search` は今回も本文未収載**を確認）
+
+前回: 2026-12-13（巡回更新。0.172.0〜0.177.3 を反映: **`codex --cloud` / `codex resume --cloud` / `codex exec --cloud`**、**レガシー `codex cloud` / `codex apply` の削除**、**`-c` / `--config` の非推奨化**、`/status` のタブ化レポート、`/diff` の worktree 全体表示、`/plugins`、スラッシュコマンド引数の Tab 補完）
 
 前回: 2026-09-24（巡回更新。0.156.0 の `/tui`・`/voice settings`・`/daemon`・`--no-daemon`・`/usage` アナリティクス拡張、personality 非推奨を反映）
 
@@ -84,6 +86,8 @@
 | `/send-feedback` | `/send-feedback` | `/feedback` の別名 |
 | `/logout` | `/logout` | 現在のセッションの認証情報をクリア |
 | `/exit` / `/quit` | `/exit` | CLI セッションを終了 |
+| `/config` | `/config` | **2026-12-26 巡回で新規収載**（従来 specs・mapping のどちらにも存在しなかった）。**ターミナル環境設定を開く**。グループ別の閲覧と `/` キーでの検索に対応し、**変更は自動保存される**。フルスクリーントランスクリプトでは `/config` → **Sessions** → **Collapse turn details** で完了済みアクティビティをプロンプト単位に折り畳める（既定オフ。最終回答は常に表示され、トランスクリプト検索は折り畳んだ出力も対象にする）。Claude Code 側の `/config` と同名・同趣旨 |
+| `/app` | `/app` | **2026-12-26 巡回で新規収載**。**現在のセッションを ChatGPT デスクトップアプリで開き直す**（macOS / Windows のみ）。CLI サブコマンド `codex app` の対になるもので、`codex app` は逆にターミナルからデスクトップアプリを起動する（macOS はワークスペースパスを開き、Windows は開くべきパスを表示。未インストールならインストーラを起動）。**既収載の `/apps`（アプリ＝コネクタの閲覧）とは別物**なので混同しないこと |
 
 ### 1.7 一次リファレンス突合で判明した未収載コマンド（2026-12-21 巡回で新規収載）
 
@@ -233,7 +237,7 @@ codex -q "タスクの説明"
 | `--add-dir <path>` | 追加の書き込み可能ディレクトリを付与 |
 | `--image, -i <path>` | 画像ファイルを添付 |
 | `--full-auto` | ~~低摩擦モード（on-request 承認）~~ **0.147.0 で削除**。代わりに `--sandbox workspace-write` を使用 |
-| `--approve-for-me` | 自動レビュー済み承認を有効化（0.147.0+）。レビューを通過した操作を自動承認 |
+| `--approve-for-me`（別名 `--not-so-yolo`） | 自動レビュー済み承認を有効化（0.147.0+）。レビューを通過した操作を自動承認。**2026-12-26 巡回で本文から詳細を収載**: 実体は **`on-request` 承認 ＋ `workspace-write` サンドボックスの組み合わせ**で、**`--sandbox` / `--yolo` とは競合**し、対話 CLI では `--ask-for-approval` も併せて拒否される。別名 `--not-so-yolo` は従来未収載だった。**このフラグが明示的なオプトインとして存在すること自体が、2026-12-25 に撤回した「`workspace-write` セッションは自動承認レビューが既定」の誤りの裏付けになる**（既定であればオプトインフラグは要らない） |
 | `--yolo` | 承認・サンドボックスを完全バイパス（非推奨） |
 | `--dangerously-bypass-hook-trust` | hook trust フローを明示的にバイパス（CI 等向け、0.131.0+） |
 | `--profile-v2 <name>` | レイヤー化プロファイル v2 を使用（複数 TOML を重ね合わせ。旧 `[profiles]` 併用時は拒否、0.131.0+） |
@@ -242,17 +246,36 @@ codex -q "タスクの説明"
 | `--no-daemon` | ローカルバックグラウンドサーバー（デーモン）を使わずに実行（0.156.0+） |
 | `--cloud` | **0.174.0 で追加**（2026-12-13 巡回で反映）。`codex --cloud` で Cloud チャットを開始、`codex resume --cloud` で再開、`codex exec --cloud`（0.175.0+）でスクリプトから Cloud タスクを実行し結果を JSON でストリーム |
 | `--env <ENV_ID>` | **0.174.0 で追加**（2026-12-13 巡回で反映）。新規 Cloud チャットの環境を選択。端末はプロジェクトごとに選んだ環境を記憶する |
-| `--oss` | ローカル OSS モデルプロバイダー（Ollama）を使用 |
+| `--oss` | ローカル OSS モデルプロバイダーを使用。**2026-12-26 巡回で訂正**: 従来「（Ollama）」と断定していたが、公式本文は **LM Studio と Ollama の2択**で、`--local-provider` / `oss_provider` の指定がなければ**どちらを使うか対話的に尋ねられる**（非対話の `codex exec` では選べないため、CI では `--local-provider` か `oss_provider` を明示すること） |
+| `--local-provider <lmstudio\|ollama>` | **2026-12-26 巡回で新規収載**。`--oss` と併用するローカルプロバイダーを選び、その実行に限り `oss_provider` を上書きする |
+| `--strict-config` | **2026-12-26 巡回で新規収載。ハーネス保守に直結**。`config.toml` に**その Codex バージョンが認識しないフィールド**が含まれていたらエラーにする（既定 `false`＝黙って無視）。対応するのは `codex` / `exec` / `review` / `resume` / `fork` / `app-server` / `exec-server` といったランタイム系コマンド。**本リポジトリの specs が追いかけている「キー名の新設・改名・削除」を、ハーネス側で検出する唯一の公式手段**で、Claude Code 側に同等のフラグはない（壊れた設定は `~/.claude/backups/` 退避で復旧されるが、未知キーの検出はしない） |
+| `--worktree` | **2026-12-26 巡回で新規収載**。管理された Git worktree で開始する。**新規対話セッション / `codex fork <SESSION_ID>` / `codex exec` / `codex exec fork` が対象**で、**ローカル実行が必須**。`resume` / `review` / `--ephemeral` / `--ignore-user-config` とは併用不可。詳細は specs/codex/configuration.md §8.1 |
 | `--search` | ライブ Web 検索を有効化 |
 | `--effort <level>` | **0.180.0 で追加（2026-12-24 巡回で収載。changelog 先行＝公式ドキュメント本文は未収載）**。`codex exec` と `codex review` で推論レベルを指定する（#68370, #68374, #68378）。**これまで Codex 側の推論レベル指定は対話 TUI の `/model` ピッカーと `config.toml` の `model_reasoning_effort` だけで、非対話実行ではプロファイル / `-c` 上書き経由しかなかった**。**Claude Code の `--agents` の `effort` / `CLAUDE_CODE_SUBAGENT_EFFORT` に相当する非対話の調整口が、ようやく CLI フラグとして揃った** |
 | `--verbosity <level>` | **0.180.0 で追加（changelog 先行）**。ローカル実行の `codex exec` / `codex review` のみ対応（#68374） |
 | `--reasoning-summary <mode>` | **0.180.0 で追加（changelog 先行）**。ローカル実行の `codex exec` / `codex review` のみ対応（#68378） |
 | `--service-tier <tier>` | **0.180.0 で追加（2026-12-25 巡回でフラグ名を特定。changelog 先行＝公式ドキュメント本文は未収載）**。新規ローカル会話のサービスティアを指定（#68914） |
 | `--approvals-reviewer <reviewer>` | **0.180.0 で追加（2026-12-25 巡回でフラグ名を特定。changelog 先行）**。ローカル `codex exec` で承認レビュアーを指定（#68935）。設定キー `approvals_reviewer`（`user` / `auto_review`）の呼び出し単位の上書きに相当する。**非対話ハーネスで自動レビューを明示的に切る / 入れる口**がフラグとして用意された |
-| `--web-search` | **0.180.0 で追加（2026-12-25 巡回でフラグ名を特定。changelog 先行）**。ローカル `codex exec` で Web 検索を制御（#68944）。既存の `--search` との関係は本文未収載のため次回確認 |
+| `--web-search` | **0.180.0 で追加（2026-12-25 巡回でフラグ名を特定。changelog 先行）**。ローカル `codex exec` で Web 検索を制御（#68944）。既存の `--search` との関係は本文未収載のため次回確認 → **2026-12-26 巡回でも本文未収載を確認**（`codex-manual.md` のグローバルフラグ表に載るのは `--search` のみで、`web_search = "live"` と同義である旨まで書かれている。`--web-search` は `cached` / `live` / `disabled` の3値を取る `web_search` 設定の呼び出し単位の上書きと推測されるが、**推測は specs に書かない**） |
 | （メモリ読み取りの呼び出し単位制御） | **0.180.0 で追加（changelog 先行。#68947）**。`codex exec` が**呼び出しごとにメモリ読み取りを制御**できるようになった。**フラグ名は GitHub リリース本体の PR 一覧にも現れない**ため次回確認 |
 
 > **【2026-12-25 巡回の手順上の発見】フラグ名は changelog 要約になくても GitHub リリース本体の PR 一覧には書かれている**: 2026-12-24 巡回はこの4件を「サービスティア / 承認レビュアー / Web 検索 / メモリ読み取り」という**要約文のまま1行に畳み、「フラグ名は changelog に記載がない」と記録して閉じた**。実際には同じリリースの **PR 一覧セクション**に `#68914 Add \`--service-tier\` to codex exec` のように**フラグ名がそのまま書かれていた**。**要約セクションだけ読んで「名前は不明」と結論しないこと**（2026-12-17 の「ステータスコード単体を結論の根拠にしない」と同型で、**一次情報の一部だけを見て打ち切った**例）。`api.github.com/repos/openai/codex/releases` の `body` は要約と PR 一覧の二層構造になっている。
+
+> **【2026-12-26 巡回の手順上の発見】CLI フラグの一次情報は `reference/commands.md` にはない**: `--web-search` の裏取りで `learn.chatgpt.com/docs/reference/commands.md` を引いたところ **`--search` すら1件も当たらなかった**。同ページは TUI のコマンド検索・タスク検索を扱うページで、**CLI フラグ表を一切持たない**。グローバルフラグ表の一次は **`codex-manual.md`（「Global flags」節）と `developer-commands.md`（「Global flags」節）**、`codex exec` 固有のオプションは `developer-commands.md` の `codex exec` 節（ただし本文は `<ConfigTable client:load options={execOptions} />` の **JSX 参照なので `.md` には展開されない**）。**2026-12-24 の反省「使い捨ての `grep` が偽の 0 を返す」の 2 例目**で、原因は綴りではなく**ページの役割の思い込み**だった。0 件を見たらまず**そのページが本当にその情報を持つ種類のページか**を疑うこと。
+
+### 2.3.1 機能成熟度ラベル（2026-12-26 巡回で新規収載）
+
+`developer-commands.md` のコマンド一覧の **Maturity 列**、および公式本文の各所に付く成熟度ラベルは、`feature-maturity.md` が定義する5段階である。**ハーネスでどの機能に寄りかかってよいかの公式な目安**になる。
+
+| ラベル | 意味 | 公式ガイダンス |
+|:--|:--|:--|
+| **Under development** | 使える状態にない | 使うな |
+| **Experimental** | 不安定。OpenAI が削除・変更しうる | 自己責任 |
+| **Beta** | 広範なテストに足る。大部分は完成しているが、フィードバック次第で一部が変わる | 評価・パイロットには可。小さな変更を見込むこと |
+| **Stable** | 完全サポート・文書化済み。挙動と設定が時間を通じて一貫する | 本番で安全。削除は通常、非推奨プロセスを経る |
+| **Deprecated** | 互換性のため残っているが非推奨。将来のリリースで削除されうる | 新規利用を避け、移行を計画せよ |
+
+> **docs/philosophy.md の「実験的機能は積極利用」との関係**: この方針は **Experimental / Beta を試すこと**を指すのであって、**Under development を踏むこと**ではない。また **Experimental に依存したハーネスは「削除されても壊れない」構成にしておく**のが前提で、本リポジトリが `specs/` に版数注記を書き、巡回で反転を検出し続けているのはそのためである。**`--strict-config`（§2.3）は、依存していた Experimental キーが消えたことを起動時に検出する手段として、この方針と対になる。**
 
 ### 2.4 CI/CD での推奨パターン
 

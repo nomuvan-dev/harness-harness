@@ -94,7 +94,7 @@ python3 scripts/patrol-triage.py recent 2026-12-24 "$W/pages"   # ← 前回の�
 
 | ソース | 索引 URL | 備考 |
 |:--|:--|:--|
-| Claude Code | `https://code.claude.com/docs/llms.txt` | `https://code.claude.com/docs/en/*.md` を抽出（約 230 ページ） |
+| Claude Code | `https://code.claude.com/docs/llms.txt` | `https://code.claude.com/docs/en/*.md` を抽出（約 230 ページ）。**`https://code.claude.com/docs/.well-known/search?q={query}` でサイト横断検索を Markdown で返す**（2026-12-26 巡回で発見。各ページ冒頭の frontmatter 内 `agent.endpoint` に書かれている）。**「どのページに書いてあるか分からない事実」の裏取りはクロールより検索が速く、`grep` の偽 0 を独立に検算する手段にもなる**。`learn.chatgpt.com` 側に同等のエンドポイントはない（404 を確認） |
 | Codex / ChatGPT | `https://learn.chatgpt.com/llms.txt` | `https://learn.chatgpt.com/docs/*` を抽出し `.md` を付けて取得（約 210 ページ） |
 | Agent Skills 標準 | `https://agentskills.io/llms.txt` | 11 ページ。各ページの `.md` 版あり。**`https://agentskills.io/.well-known/search?q={query}` でサイト横断検索を Markdown で返す**ので、クロールより検索が速い（2026-12-20 巡回で発見） |
 
@@ -254,6 +254,10 @@ python3 scripts/patrol-triage.py untracked "$W/index_urls.txt"
 > **削除を検出したら、その機能を一次に定義しているページまで読む（2026-12-25 巡回で確立）**: 2026-12-24 に `errors` ページから「安全と宣言されたツールは自動で1回再試行する」の一文が消えたのを見て「**機能削除の疑い**」と記録したが、2026-12-25 に `mcp` ページを読んで決着した — **「Mark tools that are safe to call twice」節は健在で、機構は失われていなかった**。`errors` 側の記述は**再試行されなかった場合のエラー説明**で、両者は矛盾していない。**削除された一文が「機能の宣言」なのか「他ページへの説明的な言及」なのかは、一次定義ページを読まないと決まらない。** 2026-12-18 の「`-` 側を疑う」は正しいが、**疑ったあとの決着手順が欠けていた。**
 
 > **中間結果が「まったく変化しない」場合も、同じくコードを疑う（2026-12-21 巡回で拡張）**: この検算手順は 2026-12-21 巡回で**2回発火し、2回とも自分のバグを捕まえた**。①ハッシュ比較で「229 件中 229 件が changed」と出た時点で止まり、メタデータのキー名が `content_hash` ではなく **`content_md5`** だという自分の誤りを発見した（検算せず進めば「全ページ変更あり」として全件精読か見出し比較かの無駄な二択に入っていた）。②`excluded` の差引が「248 → 248」と出た時点で止まり、Phase 0 の反省につながった。**「桁違いに少ない」だけでなく「全件が該当する」「1件も該当しない」も同じ危険信号。** 比率が 0% か 100% に振り切れたら、まず自分の判定コードを読む。
+
+> **0 件を見たら、綴りの次に「そのページが本当にその種類の情報を持つか」を疑う（2026-12-26 巡回の反省）**: `--web-search` の裏取りで `learn.chatgpt.com/docs/reference/commands.md` を引いたところ **`--search` すら1件も当たらなかった**。ファイル名は正しく、ページも取得できていた。原因は**ページの役割の思い込み**で、同ページは TUI のコマンド検索・タスク検索を扱うページであり、**CLI フラグ表を一切持たない**（グローバルフラグの一次は `codex-manual.md` と `developer-commands.md`）。**2026-12-24 の「使い捨ての `grep` が偽の 0 を返す」の2例目**だが、前回の原因がファイル名の推測ミスだったのに対し**今回はページの役割の推測ミス**で、`ls` でファイルの存在を確かめても検出できない。**0 件のときは、同じ語をそのホストの全本文に対して引き直す**（`grep -rln`）。どのファイルにも無ければ本当に未収載、別のファイルに当たれば自分がページを取り違えている。Claude Code 側は `.well-known/search` でも独立に検算できる。
+>
+> **あわせて、`<ConfigTable client:load options={...} />` の JSX 参照は `.md` に展開されない**（Codex の `developer-commands.md` の `codex exec` オプション表がこれ）。**本文に表が見当たらないのは、表が無いのではなく JSX 参照になっているせいかもしれない。**
 
 > **抽出件数が想定と桁違いなら、データではなく抽出コードを疑う（2026-12-20 巡回の反省2）**: `config-file/config-reference.md`（157KB）からキーを抽出する際、Markdown テーブル記法（`| \`key\``）を仮定して **7 キーしか取れず**、「specs/codex は概ね収載済み」と誤判定する一歩手前だった。実際は `<ConfigTable options={[{key: "...", ...}]}>` という JSX ブロックで、正しく抽出すると **515 キー**あった。**157KB から 7 キーは明らかにおかしい。** 「ステータスコード単体を結論の根拠にしない」（2026-12-17）と同型で、**中間結果を一度も検算せずに結論へ進まないこと**。
 
