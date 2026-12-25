@@ -6,6 +6,8 @@
 
 前回: 2026-12-16（巡回更新。**プラグイン同梱フックの2点を追補**（公式 hooks ドキュメント本文と突合）: ①**プラグイン更新で同梱スクリプトの中身が変われば、フック定義が同一でも再レビューが要求される**、②マニフェストの `hooks` エントリは `./` 始まりのパス / パス配列 / インライン hooks オブジェクト / その配列のいずれでもよく、**定義した場合は既定の `hooks/hooks.json` ではなくマニフェストのエントリが使われる**。Codex CLI の新安定版はなし（0.177.4 のまま）。以下は 2026-12-13 巡回時の記録。0.172.0〜0.177.3 を反映: **同期フックの `onFailure: block`（0.173.0）**、**Agent Plugins が `plugin.json` でフックを宣言可能に（0.175.0）**、**`features.daemon_updates = false` による管理者のデーモン更新ブロック（0.173.0）**、**`tui.max_conversation_width`（0.175.0）**、**`config_server.oauth` の自動発見（0.173.0）**、**connected app ツールごとの承認 reviewer（0.172.0）**、**`code_mode_host_grpc` の非推奨化（0.172.0）**、MCP 接続共有の既定化（0.173.0）。**破壊的: `-c` / `--config` の非推奨化（0.175.0）** は commands.md 参照）
 
+**2026-12-26 巡回**: **§8.1.1 管理された worktree の実体**（`$CODEX_HOME/worktrees` / detached HEAD / `.worktreeinclude` / 15 個保持と自動削除 / ブランチ二重チェックアウト制限）と **§8.1.2 `[tui]` の未収載キー群**を新設。§8.1 に3回据え置かれていた検証観点のうち2点が決着し、**残るは submodule の初期化のみ**。
+
 前回: 2026-09-24（巡回更新。0.156.0 の worktree サポートのデフォルト有効化と `friendly` / `pragmatic` personality 設定の非推奨明文化を反映）
 
 ---
@@ -167,7 +169,7 @@ sandbox = "elevated"       # "elevated"（推奨、管理者権限必要） / "u
   > **教訓（Phase 0.5 の射程を広げる必要がある）**: 前回は同じ行に「`sandboxing/auto-review.md` 本文は逆のことを書いており changelog と真正面から食い違っている（次回要確認）」と**自分で疑義を書き添えたうえで、警告の側を本文として採用していた**。公式本文2ページが一致していて changelog 1行だけが食い違うなら、**本文を採るべきだった**。また、この誤りは Phase 0.5 の `recent` で **`OK` と判定された** — `approvals_reviewer` という識別子は本文に存在するからである。**`recent` の照合は「識別子がまだ本文にあるか」しか見ておらず、「主張の向きが反転していないか」は見ていない。** 識別子の生存確認は撤回検出の下限であって上限ではない。**自分で「要確認」と書いた行は、識別子照合が `OK` でも必ず本文を読み直すこと。**
 - **【2026-12-24 巡回で収載。0.180.0 / changelog 先行】長時間 MCP タスクの追跡と進捗表示**: Codex が**タスクを返す MCP ツール呼び出し**（long-running task）を完了まで追跡し、**TUI と `codex exec` の双方でライブ進捗を表示**するようになった（#68372, #68972）。app-server クライアントが進捗更新を受け取る方法も changelog 上はドキュメント化されたとされるが、**`app-server.md` 本文は今回バイト単位で変化していない**（サイト未反映）。**Claude Code の MCP events（サーバー発のイベント購読、v2.1.345+ public beta）とは別の機構**で、こちらは「自分が呼んだツールの進捗」であってサーバー発の購読チャネルではない。`mapping/` の対応表はこの区別を保つこと
 - **【2026-12-24 巡回で収載。0.180.0】Linux サンドボックスのシンボリックリンク / バインドマウント越え修正**: Linux サンドボックスの権限適用が**シンボリックリンクとバインドマウントを跨いでも効く**ように修正され、**並行するサンドボックス実行が使用中のマウントポイントを削除する問題**も修正された（#68890, #68907）。0.179.0 で macOS 側（#68036）に入った同種の穴塞ぎが Linux にも及んだ形で、**`allowRead` 制限をシンボリックリンクで迂回できた構成は 0.180.0 未満では塞がっていない**
-- **【2026-12-24 巡回で収載。0.180.0】managed settings の host feature policy**: **ホスト権限が機能のリリース段階（release stage）から分離**され、**managed settings と機能リストで host feature policy が強制される**ようになった（#68404, #68422, #68431, #68436）。**設定レイヤーのマージ前にポリシーが適用される**ため、`--enable` / `--disable` やプロファイルで実験的機能を有効化するハーネスは、**管理下の組織では設定の重ね合わせ以前に弾かれうる**。キー名は changelog に記載なし＝次回確認
+- **【2026-12-24 巡回で収載。0.180.0】managed settings の host feature policy**: **ホスト権限が機能のリリース段階（release stage）から分離**され、**managed settings と機能リストで host feature policy が強制される**ようになった（#68404, #68422, #68431, #68436）。**設定レイヤーのマージ前にポリシーが適用される**ため、`--enable` / `--disable` やプロファイルで実験的機能を有効化するハーネスは、**管理下の組織では設定の重ね合わせ以前に弾かれうる**。キー名は changelog に記載なし＝次回確認 → **2026-12-26 巡回でも本文にキー名は未収載**（`config-file/config-reference.md` に `feature_policy` / `host_feature` / `release_stage` のいずれを含むキーも存在せず、あるのは `features.*` の個別トグル群のみ。`enterprise/managed-configuration.md` 側は未突合＝次回はそちらを当たること）
 - **MCP 対話型認証の標準化（0.144.0）**: MCP ツールが実験的オプトインなしに対話的な認証を要求可能
 - **認証情報の暗号化ローカル保存（0.140.0）**: CLI / MCP OAuth 認証情報の暗号化保存、managed Amazon Bedrock APIキー認証
 - **Ultra reasoning 選択時の警告（0.144.0）**: multi-agent 並列度が高い場合に使用量急増を警告
@@ -1285,6 +1287,34 @@ harness-harness の worktree 運用（`docs/conventions.md`）は従来「外側
 
 - **現時点の方針**: デフォルト有効化を受けて、外側運用を既定とする従来方針は**要再検証**。検証完了までは並列作業のテンプレート・スキルは変更しない
 - **検証観点**: 隔離チェックアウトが submodule（`private/`）を初期化するか、worktree のパス命名規約（`../<repo>-wt-<branch>/`）と衝突しないか、後片付けの責任がどちらにあるか
+
+#### 8.1.1 管理された worktree の実体（2026-12-26 巡回で新規収載。`environments/git-worktrees.md` 本文より）
+
+**§8.1 の「検証観点」3点のうち2点が本文で決着した。** 3 回の巡回で「要再検証」のまま据え置かれていた項目なので、ここに事実を確定させる。
+
+- **作成場所は `$CODEX_HOME/worktrees`**（＝既定では `~/.codex/worktrees`）。**`../<repo>-wt-<branch>/` という本リポジトリの命名規約とは衝突しない** — 置き場所がリポジトリの外のホーム配下なので、外側運用（`git worktree add` で `../` に作る）と**同居できる**
+- **ブランチとしてチェックアウトされない。detached HEAD 状態**で、起点はチャット開始時に選んだブランチの `HEAD` コミット。選んだブランチに未コミットの変更があれば**その変更も worktree に適用される**。ブランチを汚さずに複数の worktree を作れるようにするための設計
+- **ブランチの二重チェックアウト制限**: worktree 上で **Create branch here** で `feature/a` を作ると、ローカルチェックアウト側で `feature/a` を `git checkout` できなくなる（`fatal: 'feature/a' is already used by worktree at '<WORKTREE_PATH>'`）。**同じブランチをローカルでも触りたい場合は、ブランチを共有しようとせず Handoff でチャットを Local に移す**のが公式の案内
+- **`.worktreeinclude`（新規キー。ファイル名）**: 管理された worktree は Git チェックアウトから始まるため**追跡ファイルは揃うが、`.gitignore` された設定ファイルは入らない**。リポジトリルートに `.worktreeinclude` を置き、コピーしたい無視パスを `.gitignore` 形式のパターンで列挙する（例: `.env` / `.env.local` / `config/secrets.json`）。**`.worktreeinclude` に一致する無視ファイルだけがコピーされ**、他のローカルファイルはコピーされない。追跡ファイルは書かないこと。**シンボリックリンクの元はスキップされ、新チェックアウトに既に存在するファイルは上書きされない**。対象は**ローカルのデスクトップアプリ管理 worktree のみ**で、リモート worktree や自分で CLI から作った worktree には適用されない
+- **`AGENTS.override.md` は `.worktreeinclude` に書かなくても自動でコピーされる**（無視ファイルであっても）。`mapping/` の `AGENTS.override.md` の行（「相手側は読まない」注記）はこの事実と矛盾しないが、**worktree 運用では override が勝手に付いてくる**点はハーネス設計上の前提になる
+- **後片付けは Codex 側の責任。既定で最新 15 個の管理 worktree を保持**し、上限の変更と自動削除の停止は設定で可能。**ピン留めしたチャットが紐づく worktree と、進行中のチャットは自動削除されない**。**チャットをアーカイブしたとき**と**上限超過時**に削除される。削除前にスナップショットが保存され、worktree 削除後にチャットを開くと**復元の選択肢が出る**。以前のバージョンで作った **permanent worktree は自動削除から保護されるが、プロジェクトメニューからの新規作成はもうできない**
+
+**残る検証観点は submodule（`private/`）の初期化のみ**: 本文に記述がない。`git worktree` の素の挙動に従うなら submodule は未初期化のはずで、**本リポジトリの `docs/conventions.md` にある `git submodule update --init --recursive` は管理された worktree でも必要**と見ておくこと（未検証。本文に記述が現れたら更新する）。
+
+### 8.1.2 `[tui]` の未収載キー（2026-12-26 巡回で新規収載）
+
+`cli-customization.md` / `developer-settings.md` との突合で、**`config.toml` の `[tui]` セクションに specs 未収載のキーが複数あった**。`tui.max_conversation_width` のみ既収載。
+
+| キー | 説明 |
+|:--|:--|
+| `tui.theme` | ターミナルのカラーテーマ。`/theme` ピッカーの保存先。**`$CODEX_HOME/themes` に `.tmTheme` を置くとカスタムテーマとして読まれる** |
+| `tui.fullscreen_transcript` | `/tui` で選ぶターミナルモード（scrollback / fullscreen）の保存先。**変更には再起動が必要**。`--no-alt-screen` のような起動時の上書きは引き続き効く |
+| `tui.vim_mode_default` | `/vim` の既定値（編集モード） |
+| `tui.raw_output_mode` | `/raw` の既定値 |
+| `tui.collapse_turn_details` | `/config` → Sessions の **Collapse turn details**（既定オフ） |
+| `tui.alternate_screen` / `tui.animations` / `tui.disable_paste_burst` / `tui.resume_cwd` / `tui.show_tooltips` / `tui.auto_recap` / `tui.show_server_version_notice` / `tui.status_line` / `tui.terminal_title` / `tui.notifications` / `tui.notification_method` / `tui.notification_condition` / `tui.keymap.<context>.<action>` / `tui.presets.<digit>.input` | `config-file/config-reference.md` に存在を確認（2026-12-26）。**いずれも対話 TUI の表示・入力まわりで、非対話ハーネス（`codex exec`）の挙動には効かない**ため、個別の詳細は収載しない。必要時に config-reference を引くこと |
+
+> **TUI ピッカーと設定キーの対応**（`developer-settings.md`）: `/tui` → `tui.fullscreen_transcript` / `/model` → `model`・`model_reasoning_effort` / `/permissions` → 承認・サンドボックス設定 / `/experimental`・`/memories` → 機能別の `config.toml` キー / `/keymap`・`/statusline`・`/title`・`/theme` → `[tui]` 配下 / `/vim`・`/raw` → `tui.vim_mode_default`・`tui.raw_output_mode`。**ピッカーにはセッション限りのものと、選択の保存を申し出るものがある**ため、**将来のセッションの既定にしたいなら対応する設定キーを書くこと**。
 
 ### 8.2 Windows のバックグラウンドサーバー共有（0.154.0）
 

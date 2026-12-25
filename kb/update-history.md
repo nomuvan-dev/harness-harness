@@ -1,5 +1,84 @@
 # harness-harness 更新履歴
 
+## 2026-12-26 — 巡回: 新着ほぼゼロ。3回据え置かれた「管理された worktree」の検証観点を決着
+
+### 回の規模
+
+追跡 239 URL のうちハッシュが動いたのは 21 件（前回と**同数だが集合は異なる**。同数を見た時点で「中間結果がまったく変化しない場合もコードを疑う」規則に従い前回の `changed` 集合と突き合わせ、別物であることを確認した）。**実変更のある `.md` は `claude-projects.md` と `remote-control.md` の2件だけ**で、残り 19 件は HTML / GitHub API のノイズ。`llms.txt` は両ソースともバイト単位で同一（索引 449 / 未追跡 236 / `excluded` 差引後 **0**。パターン別の吸収内訳も確認し、設計中核ページの飲み込みなし）。**新リリースは両プラットフォームともなし**（Claude Code v2.1.358、Codex 安定版 0.180.0 のまま。Codex プレリリースは 0.181.0-alpha.22 まで進行）。**2回連続で新着が最も軽い回。**
+
+**そのぶんを積み残しの消化に充てた。** 未突合は **75 → 69**（正味 −6）、新規追加は**ゼロ**。
+
+### Phase 0: 前回導入した仕組みの検算 — PASS（通算4回連続）
+
+`selftest` の4機構（`excluded` / `claims` / `recent` / `probes`）＋前回追加した `selfcheck` がすべて PASS。`selfcheck` の疑い5件はいずれも**前回記録済みの既知の偽陽性**で、再調査不要の判断が実際に機能した（出力に既知分を列挙しておく方式が効いた初めての回）。
+
+### Phase 0.5: 前回収載した 27 件の再読 — `GONE` 0 件
+
+`recent 2026-12-25 <W>/pages` で 27 行すべてが `OK`、`KEY?` 1 件（日本語見出しのため識別子なし）。**前回の反省に従い、`OK` でも「要確認」「次回確認」と自分で書き添えた行は本文を読み直した**（下記）。
+
+### 自分で書いた「次回確認」の決着
+
+| 項目 | 結果 |
+|:--|:--|
+| `--web-search` と既存 `--search` の関係 | **今回も本文未収載**。`codex-manual.md` のグローバルフラグ表にあるのは `--search` のみ（`web_search = "live"` と同義である旨まで記載）。**推測は specs に書かない**方針で注記のみ更新 |
+| host feature policy のキー名 | **今回も本文未収載**。`config-reference.md` に `feature_policy` / `host_feature` / `release_stage` を含むキーは存在せず、あるのは `features.*` の個別トグル群のみ。次回は `enterprise/managed-configuration.md` を当たる |
+| MCP 自動再試行の「機能削除の疑い」 | 2026-12-25 に取り下げ済み。今回も両ページに変化なし。**specs/claude/mcp.md の警報文に「以降この件を未決として扱わない」と明記して閉じた** |
+| `/commit-push-pr` の削除（2026-11-03 の「次回巡回で要確認」。**7回分積まれていた**） | **削除で決着**。今回取得した全 239 本文のうち字面を含むのは `changelog.md` の過去リリース行3件のみで、`.well-known/search` のサイト横断検索でも changelog 以外に当たらない。specs/claude/skills-and-commands.md に「以降未決として扱わない」と明記 |
+
+### 今回の最大の成果: 3回据え置かれた §8.1「検証観点」の決着
+
+`specs/codex/configuration.md` §8.1 は 0.156.0 の worktree デフォルト有効化を受けて **「外側運用を既定とする従来方針は要再検証」** と書いたまま3回の巡回を越えていた。**積み残しを1枚めくるたびに成果が出るという4回連続の経験**に従って `environments/git-worktrees.md` を開いたところ、検証観点3点のうち2点が本文で決着した。
+
+- **パス命名規約との衝突: なし**。管理 worktree は **`$CODEX_HOME/worktrees`**（リポジトリ外のホーム配下）に作られるので、本リポジトリの `../<repo>-wt-<branch>/` 規約と同居できる
+- **後片付けの責任: Codex 側**。既定で最新 15 個を保持し、**チャットのアーカイブ時と上限超過時に自動削除**。削除前にスナップショットを保存するので復元できる。ピン留めチャットと進行中チャットは保護される
+- **残る未決は submodule（`private/`）の初期化のみ** — 本文に記述がない。素の `git worktree` の挙動に従うなら未初期化のはずで、`docs/conventions.md` の `git submodule update --init --recursive` は引き続き必要と見ておく（**未検証であることを specs に明記した**）
+
+あわせて **detached HEAD**（起点は選択ブランチの `HEAD`。未コミット変更も適用される）、**同一ブランチの二重チェックアウト不可**（公式の案内は Handoff で Local に移すこと）、**`.worktreeinclude`**（`.gitignore` された設定ファイルを管理 worktree にコピーさせるリポジトリルートのファイル。`AGENTS.override.md` は書かなくても自動コピーされる）を収載した。
+
+### その他の収載・訂正
+
+- **グローバルフラグ4件を新規収載**: `--strict-config`（**`config.toml` の未知フィールドをエラーにする。specs が追う「キーの新設・改名・削除」をハーネス側で検出する唯一の公式手段**で、Claude Code 側に同等物はない）/ `--local-provider`（**未指定だと対話的に尋ねられるため非対話実行では必須**）/ `--worktree` / `--not-so-yolo`（`--approve-for-me` の別名）
+- **`--oss` の「（Ollama）」という断定を訂正**（実際は LM Studio と Ollama の2択）
+- **`--approve-for-me` の実体を収載**（`on-request` ＋ `workspace-write` の組み合わせ、`--sandbox` / `--yolo` と競合）。**このフラグが明示的オプトインとして存在すること自体が、2026-12-25 の「自動承認レビューは既定」撤回の裏付けになる**
+- **スラッシュコマンド `/config` / `/app` を新規収載**（従来 specs・mapping のどちらにもなかった。`/app` は既収載の `/apps`＝コネクタ閲覧とは別物）
+- **機能成熟度ラベル5段階を新設**（specs/codex/commands.md §2.3.1）。`docs/philosophy.md` の「実験的機能は積極利用」が **Under development を含まない**ことの公式な根拠になる
+- **`[tui]` の未収載キー群を収載**（specs/codex/configuration.md §8.1.2）。いずれも対話 TUI 専用で `codex exec` には効かないため、詳細は config-reference 参照に留めた
+- **Claude 側の実変更2件**: `claude-projects` に**プロジェクト間の読み取りアクセス**が新設（既定オフ、Pro / Max / Ultra。**Always allow を選ぶと設定自体が恒久的にオンになる**。プロジェクトを機密の境界として使っている場合はデータ境界が変わる）／`remote-control` のデバイス登録フローの明確化（**登録は明示的な確認なしに起きうる**、18 時間後の再認証はパスキーが無ければ再サインイン、「未登録デバイスからは閲覧・操作できない」という旧記述は削除）
+
+### 今回の反省: 0 件を見たとき、綴りの次に疑うべきは「ページの役割」
+
+`--web-search` の裏取りで `learn.chatgpt.com/docs/reference/commands.md` を引いたところ **`--search` すら1件も当たらなかった**。ファイル名は正しく（`ls` で確認した）、ページも取得できていた。**原因はページの役割の思い込み**で、同ページは TUI のコマンド検索・タスク検索を扱うページであり **CLI フラグ表を一切持たない**。
+
+**2026-12-24 の「使い捨ての `grep` が偽の 0 を返す」の2例目**だが、前回の原因が**ファイル名**の推測ミスだったのに対し、今回は**ページの役割**の推測ミスで、**`ls` でファイルの存在を確かめても検出できない**。助かったのは 0 を「おかしい」と思って同じ語をホスト全体に引き直したからにすぎない。
+
+→ スキルに反映: **0 件のときは同じ語をそのホストの全本文に `grep -rln` で引き直す**（どのファイルにも無ければ本当に未収載、別ファイルに当たれば自分がページを取り違えている）。あわせて **`<ConfigTable client:load options={...} />` の JSX 参照は `.md` に展開されない**ため、**表が見当たらないのは表が無いのではなく JSX 参照のせいかもしれない**ことも記録した（Codex の `developer-commands.md` の `codex exec` オプション表がこれ）。
+
+### 第4の取得経路を発見: Claude Code docs のサイト横断検索
+
+`https://code.claude.com/docs/.well-known/search?q={query}` が**サイト横断検索を Markdown で返す**（各ページ冒頭の frontmatter 内 `agent.endpoint` に書かれている）。2026-12-20 に `agentskills.io` で見つけたのと同じ Cloudflare AI Search で、**`llms.txt` の索引を持つソースのうち Claude Code 側にもあると今まで気づいていなかった**。`learn.chatgpt.com` 側に同等のエンドポイントはない（404 を確認）。
+
+**「どのページに書いてあるか分からない事実」の裏取りがクロールより速くなるだけでなく、上記の偽 0 問題を独立に検算する手段になる**（実際 `/commit-push-pr` の決着に使った）。スキルのソース表に記録。
+
+### 更新ファイル
+
+- `specs/codex/commands.md` — グローバルフラグ4件の新規収載、`--oss` の訂正、`--approve-for-me` の詳細、`/config` / `/app`、§2.3.1 機能成熟度ラベル、`reference/commands.md` に CLI フラグ表がない旨の手順注記
+- `specs/codex/configuration.md` — §8.1.1 管理された worktree の実体、§8.1.2 `[tui]` の未収載キー、host feature policy のキー名が今回も未収載である旨
+- `specs/codex/changelog.md` — 2026-12-26 の回の要約
+- `specs/claude/changelog.md` — 2026-12-26 の回の要約（`claude-projects` / `remote-control` の実変更2件）
+- `specs/claude/mcp.md` — MCP 自動再試行の警報を「以降未決として扱わない」と明記して閉じた
+- `specs/claude/skills-and-commands.md` — `/commit-push-pr` の削除を決着
+- `.claude/skills/patrol-docs/SKILL.md` — 0 件時にページの役割を疑う手順、JSX 参照の注意、Claude Code docs の検索エンドポイント
+- `kb/update-history.md` — 本記録
+
+### 次回以降の TODO
+
+- **未突合 69 件の消化を継続**（100 件未満なので新規追加は正味の減りの範囲で可）。優先は `learn.chatgpt.com/docs/permissions.md` / `sandboxing.md` / `reference/settings.md` / `config-file/config-basic.md` / `config-file/environment-variables.md` / `agent-approvals-security.md`、Claude 側は `approvals-setup.md` / `agents.md` / `plugins/relevance.md`
+- **host feature policy のキー名**を `enterprise/managed-configuration.md` で確認する
+- **管理された worktree と submodule の関係**（本文に記述が現れるか、または実機検証）
+- `--web-search` の本文収載を引き続き確認する
+
+---
+
 ## 2026-12-25 — 巡回の自己評価
 
 `logs/evaluations/2026-12-25-patrol-docs-feedback.md` に記録。**今回の反省の中心は「`recent` の `OK` を決着の根拠にしてしまう構造」**で、これまでの検算がすべて「0 件一致を疑う」形だったのに対し、**今回の失敗モードは照合が通ってしまう側**にあった。あわせて「まず `specs/` 内で裏を取る」を散文で書いたため5回素通りした件（→ `selfcheck` としてコード化）、一次情報を要約セクションだけで打ち切った件、削除を疑ったあとの決着手順が無かった件を記録。反省はいずれも `.claude/skills/patrol-docs/SKILL.md` に反映済み。
