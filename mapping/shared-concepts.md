@@ -112,6 +112,20 @@ servers:
 | **ルールの検証** | なし（`/permissions` で実挙動を確認） | **`codex execpolicy check --rules <file> -- <cmd>`** ＋ ルール内の `match` / `not_match` | **Codex 固有の強み**。ハーネスが配る権限ルールを CI で回帰テストできる |
 | **TUI 設定** | `/permissions` | `/permissions` | 同等 |
 
+> **【2026-12-27 巡回で新規収載。両プラットフォーム共通の構造的な穴】ファイル権限は「エージェントのツール / サンドボックス化コマンド」までしか届かず、MCP サーバーは両方で境界の外にある**
+>
+> 今回、**Claude Code と Codex CLI の公式本文が、それぞれ独立に同じ限界を明文化していることが確認できた**。これは片方の癖ではなく**MCP というアーキテクチャに由来する共通の穴**なので、両ハーネスに同じ対策を入れる必要がある。
+>
+> | | Claude Code | Codex CLI |
+> |:--|:--|:--|
+> | **効かない範囲** | `Read` / `Edit` の deny ルールと `permissions.blockReadsOutsideWorkingDirectories` は、**MCP サーバーがサーバー側プロセスで自ら開くファイル**には効かない（`permissions` 本文 §Limit file access through MCP servers） | 権限プロファイルが支配するのは**自マシンで動くサンドボックス化コマンド**のみ。**MCP サーバー・コネクタ・ブラウザ / Computer Use・Codex cloud は「それぞれ独自の制御」を使う**と明記（`permissions` 本文 §What profiles control） |
+> | **ネットワーク側も同様** | — | **ネットワークプロキシはサンドボックス内のローカルコマンドの通信しかフィルタしない**。**MCP サーバー（ローカル・リモートとも）は自前のプロセス / トランスポートを使うため、プロファイルのドメイン allowlist が適用されない**（§What the network proxy does not control） |
+> | **公式が示す統制点** | ①`mcp__*__<tool>` の deny（**サーバー名を書かない**）②`ReadMcpResourceTool` の deny ③PreToolUse の command フック＋`"onFailure": "block"` ④managed MCP allowlist | `mcp_servers` 設定と**管理側のサーバー allowlist** |
+>
+> **ハーネス設計への含意**: 「`.env` を `Read` deny / `denyRead` で塞いだから機密は守られている」は**どちらのプラットフォームでも成り立たない**。**MCP サーバーを1つでも入れるハーネスは、ファイル権限ルールとは別に「どのサーバーを動かすか」を allowlist で閉じること**が、両プラットフォーム共通の必須手当てになる。詳細は [specs/claude/mcp.md](../specs/claude/mcp.md) の該当節と [specs/codex/configuration.md](../specs/codex/configuration.md) を参照。
+>
+> なお Codex 側は **`tools.web_search.allowed_domains` も「検索結果のフィルタであってコマンドのネットワークアクセスではない」**と同じ節で明記しており、**「ドメインを書く設定」が3種類（権限プロファイルのネットワークルール / `tools.web_search.allowed_domains` / コネクタ側設定）あって互いに無関係**である点も混同しやすい。
+
 ### 4.1 安全度レベルの統一マッピング
 
 | 抽象レベル | Claude Code | Codex CLI | 説明 |
@@ -323,6 +337,6 @@ fi
 | Skills | 包括的 | 正式サポート（stable） | 高（SKILL.md フォーマット共通、ディレクトリ名変換のみ） |
 | プロファイル | なし | サポート | なし（Codex 固有、Claude はエイリアスで代替） |
 | 非対話実行 | サポート | 包括的 | 高（フラグ名変換で対応可能） |
-| Web 検索 | **`WebSearch` ツール** | **`web_search`（`disabled` / `cached` / `indexed` / `live`）** | **高**（**2026-12-20 巡回で訂正。従来「Claude 側はなし」としていたのは誤り**）。Claude は `WebSearch` / `WebFetch` ツールと `permissions` の `WebFetch(domain:...)` ルールで制御。Codex は `web_search` の4モードと管理側の `allowed_web_search_modes`（`disabled` は常に許可）で制御。**Codex 側はキャッシュ利用 / インデックス利用 / ライブ取得を段階で選べる**のが差分 |
+| Web 検索 | **`WebSearch` ツール** | **`web_search`（`disabled` / `cached` / `indexed` / `live`）** | **高**（**2026-12-20 巡回で訂正。従来「Claude 側はなし」としていたのは誤り**）。Claude は `WebSearch` / `WebFetch` ツールと `permissions` の `WebFetch(domain:...)` ルールで制御。Codex は `web_search` の4モードと管理側の `allowed_web_search_modes`（`disabled` は常に許可）で制御。**Codex 側はキャッシュ利用 / インデックス利用 / ライブ取得を段階で選べる**のが差分。**2026-12-27 巡回で追補**: Codex 側は **`--yolo` など full access サンドボックス設定を使っていると既定が `cached` ではなく `live` に変わる**（＝ライブページ由来のプロンプトインジェクションに露出する）。**full access を使うハーネスは `web_search` を明示指定すること**。なお `tools.web_search.allowed_domains` は**検索結果のドメインフィルタ**であって、サンドボックスのネットワークドメイン規則ともコネクタ / MCP サーバーの制限とも別物 |
 | メモリシステム | オートメモリ（既定オン、人が編集する前提） | **`[features] memories = true`（既定オフ、generated state 扱い）** | **中**（**2026-12-20 巡回で訂正。従来「Codex 側はなし」としていたのは誤り**）。双方に機構があるがファイル構造も編集方針も非互換。[claude-to-codex.md §9](claude-to-codex.md) 参照 |
 | プラグイン | サポート（マーケットプレイス / `plugin.json`） | **サポート**（`codex plugin marketplace`、`marketplaces.*`、`plugins.<plugin>.*`、`/plugins`） | **中**（**2026-12-20 巡回で訂正。従来「Codex 側はなし」としていたのは誤り**）。双方にマーケットプレイス機構があり、**管理側の統制キーも対応する**（Claude の `pluginRedirects` ↔ Codex の `marketplaces.restrict_to_allowed_sources` / `allowed_sources`）。マニフェスト形式は非互換 |

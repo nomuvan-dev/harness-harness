@@ -45,7 +45,7 @@ Codex CLI の設定は TOML 形式で管理される。複数レベルの設定�
 | `sandbox_mode` | string | `"workspace-write"` | サンドボックスモード（後述） |
 | `personality` | string | `"friendly"` | 応答スタイル。**0.156.0 で非推奨の `friendly` / `pragmatic` は応答スタイルを選択しなくなったことが明文化され、TUI からの personality 選択も削除された**。ハーネスでこのキーに依存した挙動を期待しないこと |
 | `service_tier` | string | - | パフォーマンス層（`flex` / `fast`） |
-| `web_search` | string | `"cached"` | Web 検索動作（`disabled` / `cached` / **`indexed`** / `live`）。**2026-12-22 巡回で `indexed` を追加**（§1.4 の `allowed_web_search_modes` は4値を列挙しており、本行が3値のままで自リポジトリ内が矛盾していた） |
+| `web_search` | string | `"cached"` | Web 検索動作（`disabled` / `cached` / **`indexed`** / `live`）。**2026-12-22 巡回で `indexed` を追加**（§1.4 の `allowed_web_search_modes` は4値を列挙しており、本行が3値のままで自リポジトリ内が矛盾していた）。**2026-12-27 巡回で各値の定義と既定の例外を収載**: `"cached"` は **OpenAI が維持する Web 結果インデックス**から返すモードで、**ライブページを取得しない**＝任意のライブコンテンツ由来のプロンプトインジェクションへの露出を減らす（ただし**Web 結果は untrusted として扱え**と公式が明記）。`"indexed"` は**検索インデックスがリクエストをゲートするときに限り**外部 Web アクセスを許す。`"live"` は無制限のライブ取得で **`--search` フラグと同義**。`"disabled"` はツール自体を外す。**【セキュリティ直結】`--yolo`（`--dangerously-bypass-approvals-and-sandbox`）など full access サンドボックス設定を使っている場合、既定は `"cached"` ではなく `"live"` になる** |
 | `model_reasoning_effort` | string | `"high"` | 推論レベル（`minimal` 〜 `xhigh`。上位に `max` / `ultra` あり。0.149.0 で SDK からも `max` / `ultra` を選択可能に） |
 | `model_reasoning_summary` | string | `"auto"` | 推論サマリー（`auto` / `concise` / `detailed` / `none`） |
 | `log_dir` | string | - | ログ出力先ディレクトリ |
@@ -85,7 +85,7 @@ tui_workspace = false                    # terminal workspace（0.168.0+ opt-in�
 image_generation_animation = false       # アニメGIF生成・編集（0.168.0+ opt-in。フレーム数・タイミング制御）
 unified_exec = true                      # PTY実行（stable、Windows除く）
 undo = false                             # Undo 機能
-web_search = true                        # Web 検索
+# web_search = true                      # 【2026-12-27 巡回で訂正】非推奨のレガシートグル。現行キーはトップレベルの `web_search`（文字列。§1.1 参照）
 skill_mcp_dependency_install = true      # スキル依存MCPサーバーの自動インストール（stable）
 hooks = true                             # Hooks システム（0.124.0+ デフォルト有効。`features.codex_hooks` は非推奨エイリアス）
 plugin_hooks = true                      # プラグインバンドル hooks（0.131.0+ デフォルト有効）
@@ -255,7 +255,21 @@ composer の一部アクションは `tui.keymap.global` のバインドにフ�
 | `allowed_permission_profiles` | table\<boolean\> | **許可する権限プロファイルの完全なリスト**。`true` のものだけ許可され、**省略または `false` のものは拒否される（将来のバージョンで追加されるプロファイルも含む）**。要件ソース合成時はプロファイル名で突き合わせる |
 | `allowed_login_methods` | array\<string\> | `chatgpt` / `api` のいずれかまたは両方。省略ならログイン方法を制限しない。設定するなら最低1つ必要。`api` は Amazon Bedrock を含む API 認証を許可。**ローカルの system requirements ファイルまたは macOS MDM 経由のみ。クラウド管理値は無視される** |
 | `allowed_web_search_modes` | array\<string\> | `web_search` に許す値（`disabled` / `cached` / `indexed` / `live`）。**`disabled` は常に許可**され、空リストは実質 `disabled` のみ許可 |
-| `allowed_chatgpt_workspaces` | array\<string\> | ChatGPT ログイン（Codex アクセストークン含む）を列挙したワークスペース ID に限定。**空リストで ChatGPT ログインを無効化**（許可されていれば API 認証は残る）。ローカル requirements または macOS MDM 経由のみ |
+| `tools.web_search` | boolean \| object | **2026-12-27 巡回で新規収載**。Web 検索ツールの任意設定。オブジェクト形式では `context_size`（`low`/`medium`/`high`）・`allowed_domains`（検索ドメインの絞り込み）・`location`（`country` / `region` / `city` / `timezone` の概算ユーザー位置）を指定できる。**`allowed_domains` は検索結果のフィルタであって、サンドボックス化コマンドのネットワークドメイン規則とは別物**であり、**コネクタや MCP サーバーを制限しない**（公式が明記） |
+| `features.web_search` | boolean | **2026-12-27 巡回で新規収載。非推奨のレガシートグル**。公式リファレンスは「Deprecated legacy toggle; prefer the top-level `web_search` setting.」と明記。**ハーネス保守の要点**: 既存の `config.toml` が `[features] web_search = true/false` を持っている場合、**トップレベルの `web_search` 文字列へ移行する** |
+| `features.web_search_cached` | boolean | **2026-12-27 巡回で新規収載。非推奨のレガシートグル**。**トップレベル `web_search` が未設定のときに限り**、`true` が `web_search = "cached"` にマップされる |
+| `features.web_search_request` | boolean | **2026-12-27 巡回で新規収載。非推奨のレガシートグル**。**トップレベル `web_search` が未設定のときに限り**、`true` が `web_search = "live"` にマップされる |
+
+
+> **【2026-12-27 巡回で新規収載。権限設計の前提】権限プロファイルとネットワークプロキシは MCP サーバーに届かない**（公式 `permissions` 本文）:
+>
+> - **権限プロファイルが支配するのは「自マシンで動くサンドボックス化コマンド」のみ**。**コネクタ・MCP サーバー・ブラウザ / Computer Use のサーフェス・Codex cloud の環境設定・承認済みエスカレーションは、それぞれ独自の制御を使う**
+> - **ネットワークプロキシはサンドボックス内のローカルコマンドの通信しかフィルタしない**。**ローカル / リモートどちらの MCP サーバーも自前のプロセス / トランスポートを使うため、プロファイルのドメイン allowlist が適用されない** → 統制は **`mcp_servers` 設定と管理側のサーバー allowlist** で行う
+> - 同節は **`tools.web_search.allowed_domains` が「検索結果のフィルタであってコマンドのネットワークアクセスではない」**ことも明記している
+> - **書き込み可能なプロファイルの注意点**も明文化: スクリプト / ビルドステップ / パッケージマネージャのフック / シェル起動ファイル / 共有ディレクトリへの書き込みは、**後続のツールやユーザーが元のサンドボックス文脈の外でそれを実行しうる**ため機微として扱う
+> - **ローカルサービス**: ネットワークプロキシが有効な間はローカル / プライベートネットワーク宛が既定でブロックされる。`localhost` / プライベート IP / Unix ソケットの allowlist 化や **`allow_local_binding = true`** は、明示的にローカルサービスへの口を開ける
+>
+> **これは Claude Code 側とまったく同じ構造の穴**で、両者の対比は [mapping/shared-concepts.md](../../mapping/shared-concepts.md) §4 を参照。| `allowed_chatgpt_workspaces` | array\<string\> | ChatGPT ログイン（Codex アクセストークン含む）を列挙したワークスペース ID に限定。**空リストで ChatGPT ログインを無効化**（許可されていれば API 認証は残る）。ローカル requirements または macOS MDM 経由のみ |
 | `remote_sandbox_config` | array\<table\> | ホスト別のサンドボックス要件。`hostname_patterns` が解決後のホスト名にマッチした**最初のエントリ**が、そのソースのトップレベル `allowed_sandbox_modes` を上書きする。**現状オーバーライドできるのはサンドボックスモードのみ** |
 | `enforce_residency` | string | Codex サービストラフィックに対応データレジデンシーを強制。**現状受け付ける値は `us` のみ** |
 

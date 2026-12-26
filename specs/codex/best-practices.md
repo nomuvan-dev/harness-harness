@@ -237,8 +237,13 @@ sandbox_mode = "workspace-write"
 
 [features]
 multi_agent = true
-web_search = false          # 社内プロジェクトでは無効化
+
+# 【2026-12-27 巡回で訂正】Web 検索の無効化はトップレベルの `web_search` で書く。
+# 旧来の `[features] web_search = false` は非推奨のレガシートグル。
+web_search = "disabled"     # 社内プロジェクトでは無効化（`cached` / `indexed` / `live` / `disabled`）
 ```
+
+> **注意**: 上の `web_search` は `[features]` ブロックの外（トップレベル）に置くこと。TOML ではテーブル見出し以降の行がそのテーブルに属するため、`[features]` の直後に書くと `features.web_search`（非推奨キー）になってしまう。
 
 ### 4.2 AGENTS.md のチーム規約
 

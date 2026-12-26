@@ -534,6 +534,22 @@ claude -p "このログファイルを分析" --output-format stream-json
 | **信頼チェックの条件が変わった** | 従来は「対話実行は workspace trust が必要、**`claude -p --worktree` は信頼チェックをスキップする**」。現在は **「`claude -p --worktree` でも `--restricted` を併用する場合はスキップされない」** が加わった |
 | **`.worktreeinclude` の案内から大きいディレクトリの逃げ道が1つ消えた** | 従来は「大きいディレクトリは `worktree.symlinkDirectories` 設定か、CLAUDE.md にインストールコマンドを書く」の2択だったが、公式本文は **「依存関係は CLAUDE.md にインストールコマンドを書いて新チェックアウトで実行させる」のみ**になった（`worktree.symlinkDirectories` キー自体は `settings-reference` に残っている）|
 
+
+**（2026-12-27 巡回で収載）デスクトップアプリの worktree セッションの設定ルートが「断定」から「例外あり」に緩和された**:
+
+公式 `worktrees` 本文に **Worktree sessions from the desktop app** という見出しが新設され、従来1段落で断定していた挙動が「メインチェックアウト側」「worktree 側」の2系統に整理されたうえで、**例外の一文が追加された**。
+
+| どこを使うか | 対象 |
+|:--|:--|
+| **メインチェックアウトのルート** | settings / hooks / skills / agents / commands / `.mcp.json` サーバーの読み込み。**フックコマンドもここで実行され、`${CLAUDE_PROJECT_DIR}` もここを指す** |
+| **worktree 側** | `CLAUDE.md` と `.claude/rules/`。フック内から作業対象のファイルに届くには [`cwd` 入力フィールド](https://code.claude.com/docs/en/hooks#common-input-fields)から worktree のパスを読む |
+
+> **【反転系。注意】例外が明記された**: **「これらのセッションのうち一部は、メインチェックアウトではなく worktree 側で設定を読み、フックコマンドも worktree で実行する」**（例として**リポジトリのサブフォルダで開いた SSH セッション**が挙げられている）。その場合 **`${CLAUDE_PROJECT_DIR}` は worktree を指す**。
+>
+> 連動して `plugins/loading` 本文も **「プラグインはメインチェックアウトの `.claude/skills/` からロードされる」→「ロードされる**ことがある**（may load）」**に弱められ、リンク先も新設の見出しへ張り替えられた。
+>
+> **ハーネス観点**: `${CLAUDE_PROJECT_DIR}` がメインチェックアウトを指すことを前提に絶対パスを組み立てるフックは、**同じデスクトップアプリの worktree セッションでも SSH 経由だと別のルートを指す**。**`${CLAUDE_PROJECT_DIR}` と `cwd` のどちらを使うかは、両方が一致しない前提で書く**こと（フックは `cwd` を読む側に寄せるのが安全）。
+
 ---
 
 ## 7. よくある失敗パターンと対策

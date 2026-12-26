@@ -31,7 +31,7 @@ last_checked: "2026-12-20"
 
 | サイト | URL | 役割 | 巡回優先度 |
 |--------|-----|------|----------|
-| agentskills.io | https://agentskills.io/ | Agent Skills仕様。**46プラットフォーム採用**（2026-10-06 実カウント。以降 clients ページは `.md` 版でもJSレンダリングのため実カウント不能で据え置き。2026-12-20 再確認）。SKILL.mdフォーマット、3段階の段階的開示（Discovery / Activation / Execution）。**仕様バージョンは 1.0 のまま（2026-12-20 確認）**。frontmatter は必須が `name`（最大64文字・小文字英数とハイフン・先頭末尾ハイフン不可）/ `description`（最大1024文字）、任意が `license` / `compatibility`（最大500文字）/ `metadata` / `allowed-tools`（**Experimental 表記**）。**2026-12-20 巡回で取得経路が改善**: `https://agentskills.io/llms.txt`（11ページの索引）と各ページの `.md` 版が公開され、さらに **`https://agentskills.io/.well-known/search?q={query}`（Cloudflare AI Search）でサイト横断検索を Markdown で返す**ようになった。クロールせず検索で済ませられる。公式 Discord も開設された | 中 |
+| agentskills.io | https://agentskills.io/ | Agent Skills仕様。**46プラットフォーム採用**（2026-10-06 実カウント。以降 clients ページは `.md` 版でもJSレンダリングのため実カウント不能で据え置き。2026-12-20 再確認）。SKILL.mdフォーマット、3段階の段階的開示（Discovery / Activation / Execution）。**仕様バージョンは 1.0 のまま（2026-12-27 再確認。`specification.md` 本文に版数の明示なし）**。frontmatter は必須が `name`（最大64文字・小文字英数とハイフン・先頭末尾ハイフン不可）/ `description`（最大1024文字）、任意が `license` / `compatibility`（最大500文字）/ `metadata` / `allowed-tools`（**Experimental 表記**）。**2026-12-27 巡回で `name` の制約2点を追補**（`specification.md` 本文より）: **①ディレクトリ名と一致必須**（`SKILL.md` の親ディレクトリ名と `name` が一致していなければならない）、**②連続ハイフン不可**（`pdf--processing` は不正）。**ハーネス生成時の要点**: スキルを別名にリネームするときは**フォルダ名と frontmatter の `name` を必ず同時に変える**こと。`metadata` は**文字列キー→文字列値のマップに限る**（任意構造ではない）。**2026-12-20 巡回で取得経路が改善**: `https://agentskills.io/llms.txt`（11ページの索引）と各ページの `.md` 版が公開され、さらに **`https://agentskills.io/.well-known/search?q={query}`（Cloudflare AI Search）でサイト横断検索を Markdown で返す**ようになった。クロールせず検索で済ませられる。公式 Discord も開設された | 中 |
 
 ## コミュニティ
 
