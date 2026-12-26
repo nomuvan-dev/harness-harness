@@ -1,5 +1,94 @@
 # harness-harness 更新履歴
 
+## 2026-12-27 — 巡回: MCP サーバーが両プラットフォームの権限境界の外にあることが公式に明文化された
+
+### 回の規模
+
+追跡 239 URL のうちハッシュが動いたのは 26 件。**うち実変更のある `.md` は7件すべて Claude Code 側**（`permissions` / `managed-mcp` / `managed-settings` / `server-managed-settings` / `mcp` / `worktrees` / `plugins/loading`）で、**Codex 側は2回連続で実変更ゼロ**（`learn.chatgpt.com/docs/*.md` が全件バイト単位で前回と同一）。索引は 420 → 449 に増えたが**未追跡 236 件は差引後 0 件**で、設計中核ページの吸収はなし（パターン別内訳を確認）。
+
+**changelog ページはバイト単位で前回と同一なのに、実変更7件は1つも changelog に現れていない。**「回の重さは changelog ではなく `.md` の変化件数で測る」が今回も成立した。
+
+未突合は **69 → 66**（正味 −3）、新規追加は**ゼロ**。Phase 3.5 を実施（前回 2026-12-20 から7日）。
+
+### Phase 0: 前回導入した仕組みの検算 — PASS（通算5回連続）
+
+`selftest` の5機構（`excluded` / `claims` / `recent` / `probes` / `selfcheck`）がすべて PASS。`selfcheck` の疑い5件は**前回記録済みの既知の偽陽性**で据え置き。
+
+### Phase 0.5: 前回収載した 16 件の再読 — `GONE` 0 件
+
+`recent 2026-12-26 <W>/pages` で 13 行が `OK`、`KEY?` 3 件（いずれも自分で付けた日本語の節見出しで、識別子を持たないもの）。規則どおり、**`OK` でも「要確認」「次回確認」と自分で書き添えた2行は本文を読み直した**:
+
+| 自分で書いた疑義 | 今回の決着 |
+|:--|:--|
+| `specs/claude/mcp.md` 「`errors` ページから再試行の一文が削除された。**要注意**」（2026-12-24 検出、2026-12-25 に決着済みと追記） | **`mcp` ページの「Mark tools that are safe to call twice」節が健在であることを再確認**。注記の先頭が【**重大な変更を検出。要注意**】のままで警報として読めたため、【**2026-12-24 巡回で検出 → 2026-12-25 巡回で決着済み。機能は失われていない**】に書き換えた。**決着した疑義のラベルを下げ忘れると、毎回 Phase 0.5 の再読対象として同じ調査を呼び戻す** |
+| `specs/codex/commands.md` 「`--web-search` と `--search` の関係は本文未収載のため**次回確認**」（3回連続で据え置き） | **`--search` 側を決着させた** — `codex-manual.md` と `developer-commands.md` の2ページが一致して **`--search` ＝ `web_search = "live"`** と明記。`--web-search` 自体は**字面が changelog 3本にしか当たらず本文未収載を再確認**したので、次回の確認先を「本文」から **「0.181.0 安定版リリース本体の PR 一覧（`api.github.com/.../releases` の `body`）」**へ切り替えると specs に明記した |
+
+### 今回の最大の成果: MCP サーバーが両プラットフォームの権限境界の外にある
+
+**Claude Code の `permissions` 本文に `Limit file access through MCP servers` 節が新設された**。**`Read` / `Edit` の deny ルールも `permissions.blockReadsOutsideWorkingDirectories` も、MCP サーバーがサーバー側プロセスで自ら開くファイルには効かない**。`.env` や認証情報を `Read` deny で塞いだハーネスでも、**ファイル読み取りツールを持つ MCP サーバーが1つ入っていれば素通りする**。公式の対策3つ（`mcp__*__<tool>` の deny〔**サーバー名を書かない**〕/ `ReadMcpResourceTool` の deny / PreToolUse フック＋`"onFailure": "block"`〔**パスを名指ししない呼び出しは依然通る**〕）を表で収載した。
+
+**これを受けて積み残しから Codex の `permissions.md` を引いたところ、同じ構造の穴が独立に明文化されていた**:
+
+- **権限プロファイルが支配するのは「自マシンで動くサンドボックス化コマンド」のみ**。コネクタ・MCP サーバー・ブラウザ / Computer Use・Codex cloud は「それぞれ独自の制御」を使う
+- **ネットワークプロキシはサンドボックス内のローカルコマンドの通信しかフィルタしない**。**ローカル / リモートどちらの MCP サーバーも自前のプロセス / トランスポートを使うため、プロファイルのドメイン allowlist が適用されない**
+
+**片方の癖ではなく MCP というアーキテクチャに由来する共通の穴**なので、`mapping/shared-concepts.md` §4 に対比表として収載した。**ハーネス設計への含意は「`.env` を Read deny / denyRead で塞いだから機密は守られている」はどちらのプラットフォームでも成り立たない**こと。
+
+### 【反転系】デスクトップアプリの worktree セッションの設定ルートが「断定」から「例外あり」に緩和
+
+`worktrees` 本文に **Worktree sessions from the desktop app** 見出しが新設され、2系統（メインチェックアウト側＝settings / hooks / skills / agents / commands / `.mcp.json`・フック実行・`${CLAUDE_PROJECT_DIR}` / worktree 側＝`CLAUDE.md` / `.claude/rules/`）に整理されたうえで、**「一部のセッション（リポジトリのサブフォルダで開いた SSH セッション等）はメインチェックアウトではなく worktree 側で設定を読み、フックコマンドも worktree で実行し、`${CLAUDE_PROJECT_DIR}` も worktree を指す」**という例外が追加された。連動して `plugins/loading` も「ロードされる」→「**ロードされることがある**（may）」に弱められた。
+
+**ハーネス観点**: `${CLAUDE_PROJECT_DIR}` がメインチェックアウトを指す前提で絶対パスを組むフックは、**同じデスクトップアプリの worktree セッションでも SSH 経由だと別のルートを指す**。**両者が一致しない前提で書くこと**（フックは `cwd` を読む側に寄せる）。前回 #222 で「管理された worktree」の検証観点を決着させた直後に、**その隣の断定が公式側から緩和された**。
+
+### 積み残しの消化で見つかった自リポジトリの誤り（Codex 側）
+
+| 誤り | 訂正 |
+|:--|:--|
+| **`[features] web_search = true` を現行キーとして提示**（`specs/codex/configuration.md` と `specs/codex/best-practices.md` の `[features]` サンプル2箇所、`mapping/codex-to-claude.md`） | 公式 `config-reference` は "**Deprecated legacy toggle**; prefer the top-level `web_search` setting." と明記。トップレベルの文字列キーへ移行する旨を注記し、サンプルを書き換えた。`features.web_search_cached`（→ `"cached"`）/ `features.web_search_request`（→ `"live"`）も非推奨で、**いずれもトップレベル `web_search` が未設定のときに限りマップされる**ことを新規収載 |
+| **`web_search` の既定を無条件に `"cached"` と書いていた** | **`--yolo` など full access サンドボックス設定下では既定が `"live"` になる**（セキュリティ直結）。full access を使うハーネスは明示指定が必要 |
+| 各モードの定義が未収載（値の列挙のみ） | `"cached"` は OpenAI 維持のインデックスから返し**ライブページを取得しない**（公式は「Web 結果は untrusted として扱え」と明記）、`"indexed"` は**検索インデックスがゲートするときに限り**外部アクセスを許す、`"live"` は `--search` と同義 |
+| `tools.web_search` が未収載 | `context_size` / `allowed_domains` / `location` を取る。**`allowed_domains` は検索結果のドメインフィルタであって、サンドボックスのネットワークドメイン規則ともコネクタ / MCP サーバーの制限とも別物** |
+
+### 今回の最大の反省: `reconciled: true` は「そのページに誤りがない」ことを意味しない
+
+上の Codex 側の誤り4件はすべて `codex-manual.md` と `config-file/config-reference.md` から出た。**どちらも `reconciled: true` が立っていたページである。**
+
+スキルは未突合を「**誤りを抱えている可能性が高いページの在庫**」と定義しており、それは正しい。しかし**その裏返しとして「突合済みのページは済んだもの」として扱っていた**。実際には、突合はそのとき立てた問い（「このページに新しい事実はあるか」）に対して済んだだけで、**今回の問い（「このキーは何型か、非推奨ではないか」）は一度も立てていなかった**。
+
+**これは Phase 0.5 の反省（「訂正済み」「収載済み」というラベルは次の回には何の保証にもならない）と完全に同じ骨格で、対象が「事実」から「ページ単位の突合ラベル」に変わっただけ**である。`reconciled` は**巡回の網羅性を測るための台帳**であって、**正しさの保証書ではない**。
+
+**手順への反映**: 訂正のきっかけは「ページを読み直したこと」ではなく **`claims` が `mapping/codex-to-claude.md:328` の `[features] web_search = true` を挙げたこと**だった。つまり**誤りを見つける主経路は `reconciled` の消化ではなく `claims` / `selfcheck` の断定行検査**である。`reconciled` が 0 になっても `claims` は回し続けること。
+
+### 併せて機能した検算（2回連続）
+
+**「新規追加件数 ≤ 未突合の正味の減り」を立てたフラグ数ではなく正味差で測る規則（2026-12-24 導入）が、今回も自分を捕まえた。** 最初に突合済みとしてフラグを立てた13ページは**13件すべてが既に `true`** で、**正味の減りは 0** だった。規則が立てた数（13）で測る形のままだったら「13 件消化した」と報告して合格していた。そこから実際に在庫を3件（Codex `permissions.md` / `extend/mcp.md` / agentskills `quickstart`）消化して **69 → 66** にした。
+
+### Phase 3.5: スキルエコシステム巡回（前回 2026-12-20）
+
+- **anthropics/skills**: 212.5K stars（+5.1K）、**最終 push 2026-12-22**。`contents/skills` を実カウントして **19 スキル据え置き**を確認（＝push は既存スキルの改訂のみ）
+- **openai/codex-plugin-cc**: 36.2K stars（+0.3K）、最終 push は 2026-07-08 のまま約5.5ヶ月停滞
+- **agentskills.io**: 仕様バージョンは **1.0 のまま**（`specification.md` 本文に版数の明示なし）。**`name` の制約2点を追補** — **①`SKILL.md` の親ディレクトリ名と一致必須**、**②連続ハイフン不可**（`pdf--processing` は不正）。`metadata` は**文字列キー→文字列値のマップに限る**（任意構造ではない）。**ハーネス生成時の要点: スキルをリネームするときはフォルダ名と frontmatter の `name` を必ず同時に変える**
+
+### 更新ファイル
+
+- `specs/claude/mcp.md` — MCP 経由のファイルアクセス節を新設、`deniedMcpServers` の `serverCommand` の限界と allowlist の適用外経路3つを収載、決着済み疑義のラベルを引き下げ
+- `specs/claude/configuration.md` — `blockReadsOutsideWorkingDirectories` に「MCP サーバーが開くファイルは制限しない」を追記
+- `specs/claude/best-practices.md` — デスクトップ worktree セッションの設定ルート（例外あり）を収載
+- `specs/claude/changelog.md` / `specs/codex/changelog.md` — 最終更新を 2026-12-27 に
+- `specs/codex/configuration.md` — `web_search` の各モード定義と full access 下の既定、`tools.web_search`、`features.web_search*` 3件の非推奨、権限プロファイル / ネットワークプロキシが MCP に届かないこと
+- `specs/codex/best-practices.md` — `[features] web_search = false` サンプルの訂正
+- `specs/codex/commands.md` — `--search` ＝ `web_search = "live"` の決着と、`--web-search` の次回確認先の切り替え
+- `mapping/shared-concepts.md` — §4 に両プラットフォーム共通の MCP 権限境界の対比表、Web 検索の full access 既定
+- `mapping/codex-to-claude.md` — `[features] web_search` の非推奨を反映
+- `kb/skills/_index.md` / `kb/skills/sources.md` — Phase 3.5 の結果
+- `.claude/skills/patrol-docs/SKILL.md` — 今回の反省（`reconciled` は正しさの保証書ではない）
+
+### 次回以降の TODO
+
+- **`--web-search` の用法**: 本文ではなく **0.181.0 安定版リリース本体の PR 一覧**を見る（3回連続で本文未収載）
+- **未突合 66 件**: Agent SDK 系8ページと `plugins/mods` 系が手付かず。**消化そのものより `claims` / `selfcheck` の断定行検査を優先する**（今回の反省）
+
+
 ## 2026-12-26 — 巡回: 新着ほぼゼロ。3回据え置かれた「管理された worktree」の検証観点を決着
 
 ### 回の規模

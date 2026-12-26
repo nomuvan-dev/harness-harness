@@ -292,7 +292,7 @@ Claude API はリクエスト中の全ツールの入力スキーマを検査し
 
 サーバー側で `tools/list` エントリの `annotations` に以下のいずれかを `true` で設定すると「二度呼んでも安全」と宣言でき、**HTTP / claude.ai コネクタサーバーへの接続が閉じた時点で pending だった呼び出しを、新しい接続で 1 回だけ再試行**してもらえる。宣言のない呼び出しは `connection closed before the tool call was answered` エラーで失敗しうる。
 
-> **【2026-12-24 巡回で重大な変更を検出。要注意】`errors` ページから「安全と宣言されたツールは Claude Code が自動で1回再試行する」という一文が削除された**: 従来の本文は「Repeating the call could repeat the tool's action, such as creating a second issue. **Claude Code therefore repeats the call on its own, once, when the server marks the tool as safe to repeat.**」だったが、**後半の一文がまるごと消えて前半だけになった**。前半（二重実行のリスク）だけが残ったということは、**`idempotentHint` / `readOnlyHint` を付けても自動再試行が行われる保証が公式から失われた**可能性がある。`mcp` ページ側の本節の記述（上記）は今回も変化していないため**2ページ間で食い違っている状態**で、どちらが現行挙動かは本文からは決着しない。**アノテーション頼みで「切断時は勝手に1回やり直してくれる」前提を置いているハーネスは、再試行なしでも破綻しない設計に寄せること。**（2026-12-18 巡回の反省「機能の削除は diff の `-` 側に現れる」に該当。次回巡回で両ページの再確認が必要）**→ この警報は 2026-12-25 巡回で下記のとおり取り下げ済み。2026-12-26 巡回でも両ページに変化はなく、機構は健在。以降この件を未決として扱わないこと。**
+> **【2026-12-24 巡回で検出 → 2026-12-25 巡回で決着済み。機能は失われていない】`errors` ページから「安全と宣言されたツールは Claude Code が自動で1回再試行する」という一文が削除された**: 従来の本文は「Repeating the call could repeat the tool's action, such as creating a second issue. **Claude Code therefore repeats the call on its own, once, when the server marks the tool as safe to repeat.**」だったが、**後半の一文がまるごと消えて前半だけになった**。前半（二重実行のリスク）だけが残ったということは、**`idempotentHint` / `readOnlyHint` を付けても自動再試行が行われる保証が公式から失われた**可能性がある。`mcp` ページ側の本節の記述（上記）は今回も変化していないため**2ページ間で食い違っている状態**で、どちらが現行挙動かは本文からは決着しない。**アノテーション頼みで「切断時は勝手に1回やり直してくれる」前提を置いているハーネスは、再試行なしでも破綻しない設計に寄せること。**（2026-12-18 巡回の反省「機能の削除は diff の `-` 側に現れる」に該当。次回巡回で両ページの再確認が必要）**→ この警報は 2026-12-25 巡回で下記のとおり取り下げ済み。2026-12-26 巡回でも両ページに変化はなく、機構は健在。以降この件を未決として扱わないこと。**
 >
 > **【2026-12-25 巡回で決着。警報を引き下げる】機構は失われていない。** 両ページとも今回バイト単位で変化がなく、`mcp` ページの **「Mark tools that are safe to call twice」節は現在も健在**で、「**Claude Code can repeat such a call to an HTTP server or a claude.ai connector once, on a new connection**」と明記している。一方 `errors` ページの当該節は「A call Claude Code doesn't repeat can fail with ...」という**再試行されなかった場合のエラー説明**であり、**両者は矛盾していない** — アノテーションが付いていれば再試行されてエラーは出ず、付いていなければこのエラーが出る、という関係である。削除された一文は**その因果の説明（クロスリファレンス）**であって、機構の保証そのものではなかった。**したがって `idempotentHint` / `readOnlyHint` を付けた前提は維持してよい。** ただし本文の語が一貫して `can repeat`（「しうる」）であって `will` ではない点は変わらないため、**再試行がなくても壊れない設計に寄せるという設計方針自体は有効**。
 >
@@ -642,6 +642,16 @@ MCP サーバー自身がレポートエクスポートやビルドのような�
 - **`allow` ルールは user / managed settings に置く**。user / local スコープで追加したサーバーと managed サーバーには効くが、**コネクタ・`.mcp.json` サーバー・プラグインサーバーには効かない**。`Skill(mcp__docs__*)` 形式は v2.1.331+
 - `deny` ルールがあっても通常の[リソース読み取り](#812-mcp-リソース)は許可される。許可済みスキルの補助ファイル読み取りも含めて止めるには `ReadMcpResourceTool` を deny する
 
+> **【2026-12-27 巡回で新規収載。ハーネスの権限設計に直結する重大な穴】`Read` / `Edit` ルールは MCP サーバーが自ら開くファイルをカバーしない**: 公式 `permissions` 本文に **Limit file access through MCP servers** 節が新設され、**`Read` / `Edit` の deny ルールも `permissions.blockReadsOutsideWorkingDirectories` も、MCP サーバーがサーバー側のプロセスで開くファイルには一切効かない**ことが明文化された。`.env` や認証情報を `Read` deny で塞いだつもりのハーネスでも、**ファイル読み取りツールを持つ MCP サーバーが1つ入っているだけで素通りする**。公式が挙げる対策は3つ:
+>
+> | 対策 | 書き方 | 限界 |
+> |:--|:--|:--|
+> | **MCP のファイルツールを deny** | ツール名が `read_file` なら `mcp__*__read_file` を deny（**全サーバーに効かせるためサーバー名を書かない**。[サーバー名を名指しするルール](#mcp)はサーバーがリネームされるとマッチしなくなる） | ツール名をハーネス側で把握している必要がある |
+> | **リソース読み取りを deny** | `ReadMcpResourceTool` を deny（サーバーは[リソース](#812-mcp-リソース)としてもファイルを提供でき、MCP スキルの補助ファイル読み取りもこの経路） | 許可済みスキルの補助ファイルも読めなくなる |
+> | **呼び出しごとにパスを検査** | [PreToolUse の command フック](https://code.claude.com/docs/en/hooks.md#match-mcp-tools)で、解決後のパスが deny 対象なら拒否する。**`"onFailure": "block"` を必ず付ける**（フック自身が失敗したときも fail-closed にする） | **パスを名指ししない呼び出し（フォルダ全体の検索など）は依然通る** |
+>
+> あわせて `permissions.blockReadsOutsideWorkingDirectories` の本文にも「**このキーは MCP サーバーが開くファイルを制限しない**」という但し書きが追加された（`specs/claude/configuration.md` の同キーの行にも反映済み）。managed settings / server-managed settings の本文も同様に、「`Read` ルールだけでは[スクリプト](https://code.claude.com/docs/en/permissions.md#what-read-and-edit-rules-cover)や MCP サーバーが当該ファイルを開ける」ため **managed MCP allowlist と併用せよ**と改められた。
+
 #### 8.15.3 セキュリティスキャン
 
 Anthropic がスキャンするのは一部コネクタのみで、スキャン通過後にバージョンがロードされる:
@@ -721,6 +731,12 @@ Anthropic がスキャンするのは一部コネクタのみで、スキャン�
 ```
 
 マッチングフィールド: `serverName`, `serverCommand`, `serverUrl`
+
+> **【2026-12-27 巡回で新規収載。セキュリティ直結】`deniedMcpServers` の `serverCommand` は「そのコマンドだけ」を塞ぐ**: `deniedMcpServers` に `serverCommand` エントリを書いても、**列挙したコマンドと完全に一致するものしかブロックされない**ため、**同じサーバーが別のコマンド表記で依然ロードされる**。どのサーバーが動くかを本当に限定したいなら、**ローカルサーバーは `serverCommand`、リモートサーバーは `serverUrl` で `allowedMcpServers` に1つずつ列挙し、そのうえで allowlist を managed settings 限定にする**（`allowManagedMcpServersOnly`）。
+>
+> **`serverName` エントリは一貫してセキュリティ制御ではない**（本文も 2026-12-27 の改訂で「A user can name any server `github`」と簡潔化された）。名前はユーザーが `claude mcp add` や設定ファイル編集で付けるラベルにすぎず、claude.ai コネクタでは claude.ai が返す表示名で、**表示名は変わりうる**。
+>
+> **allowlist には適用外の経路がある**: ①[allowlist チェックを飛ばすサーバー](#セクション-9)（組み込みサーバー等）、②**デスクトップアプリのローカルセッション / SSH セッションでは allowlist が claude.ai コネクタをフィルタしない**、③**クラウドセッションではコネクタの URL が `serverUrl` エントリと一致しない別の URL になりうる**。
 
 ---
 
