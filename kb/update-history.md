@@ -1,5 +1,123 @@
 # harness-harness 更新履歴
 
+## 2026-12-28 — 巡回: 自リポジトリが「起動を妨げうる」廃止設定を9箇所で推奨し、自分の `.codex/config.toml` にも書いていた
+
+### 回の規模
+
+追跡 239 URL のうちハッシュが動いたのは **12 件で、その全件が HTML / API のノイズ源**（GitHub の HTML 2本・`api.github.com` 3本・`claude.com/plugins`・`skills.sh`・`developers.openai.com/codex/changelog`・`learn.chatgpt.com/docs/changelog`・`developers.openai.com/codex/skills`・`github.com/openai/plugins`）。**追跡中の `.md` 本文の実変更はゼロ**で、両 changelog はタグ除去後の `diff` も空（ビルド ID のみの揺れ）。索引 449 件・未追跡 236 件・`excluded` 差引後 0 件に増減なし。
+
+- **Claude Code**: 新リリースなし（v2.1.358 のまま）。`.md` 実変更ゼロ
+- **Codex**: 安定版 0.180.0 のまま。GitHub プレリリースは `rust-v0.181.0-alpha.24` → `alpha.30` まで進行。**`.md` 実変更は3回連続でゼロ**
+
+未突合は **66 → 63**（正味 −3）、新規追加は**ゼロ**（規則10を満たす）。Phase 3.5 は `last_patrol: 2026-12-27` が7日以内のためスキップ。
+
+**新着がゼロの回だったので、成果はすべて積み残しの消化と自リポジトリの訂正である。** そしてその消化から、この1ヶ月でもっとも実害の大きい誤りが出た。
+
+### Phase 0: 前回導入した仕組みの検算 — PASS（通算6回連続）
+
+`selftest` の5機構（`excluded` / `claims` / `recent` / `probes` / `selfcheck`）がすべて PASS。specs / mapping を広範に書き換えたあとに再実行しても PASS のままで、**2026-12-25 に確立した「回帰ケースは live なデータではなく合成行で固定する」が効いていることを確認した**（`selfcheck` の判定関数の回帰4件は今回の `mapping/` 書き換えの影響を受けなかった）。`selfcheck` の疑い5件は既知の偽陽性で据え置き。
+
+### Phase 0.5: 前回収載した 15 件の再読 — `GONE` 0 件
+
+`recent 2026-12-27 <W>/pages` で 13 行が `OK`、`KEY?` 2 件（自分で付けた日本語の節見出しで識別子を持たないもの）。規則どおり、**`OK` でも「次回確認」と書き添えた行は本文を読み直した**:
+
+- **`--web-search`（4回目の未収載確認）**: `--web-search` の字面は今回も changelog 3本にしか現れず、`learn.chatgpt.com/docs/**.md` の本文には1件もない。**ただし今回は「探せていないのか、本当に無いのか」を決着させた**（下記の手順上の発見を参照）。
+- **`specs/claude/mcp.md` の見出しラベル**: 2026-12-27 の反省「決着させたら見出しのラベルも下げる」が**実行済みであることを確認**（`重大な変更を検出` の字面はもう無い）。**反省が次の回に実際に効いた初めてのケース。**
+
+### この回の最重要: `approval_policy = "untrusted"` は廃止されていた
+
+公式 `sandboxing.md` が **「Codex and ChatGPT no longer support `untrusted` as a selectable approval policy」** と明記し、`agent-approvals-security.md` の移行節は **「廃止された設定はクライアントの起動自体を妨げうる（can prevent either client from starting）」** と警告している。
+
+**本リポジトリの状態**:
+
+| 場所 | 内容 |
+|------|------|
+| `specs/codex/best-practices.md` | 「信頼済みタスクの自動化」の推奨値として `untrusted`、さらに段階的緩和の第3段として「`untrusted` を検討」 |
+| `specs/codex/configuration.md` §5.2 | 承認ポリシー表の第1行、および CLI 例 `codex --ask-for-approval untrusted` |
+| `specs/codex/commands.md` | `--ask-for-approval` の値として列挙 |
+| `mapping/shared-concepts.md` | 「読み取り専用」「`strict`」の Codex 側対応値として2箇所 |
+| `mapping/codex-to-claude.md` | 変換元として2箇所 |
+| `docs/codex-plan.md` | `verify` プロファイルの推奨値 |
+| **`.codex/config.toml`** | **`[profiles.review]` に実際に設定されていた** |
+
+**最後の1行が致命的**で、harness-harness 自身の Codex ハーネスが `--profile review` で起動不能になりうる状態だった。**「ハーネスを作り、育て、壊して作り直すハーネスの母艦」が、自分のハーネスを壊れた設定のまま運用していた。**
+
+移行先（公式が示す2通り）:
+
+1. 対話的な読み取り専用運用 → `sandbox_mode = "read-only"` ＋ `approval_policy = "on-request"`。**ただし `on-request` はサンドボックスが許す範囲のコマンドを承認なしに走らせる**ため `untrusted` と等価ではない
+2. 「状態変更コマンドだけ承認」を保つ → **`approval_policy` を明示せず**、`~/.codex/config.toml` に `[projects."<path>"] trust_level = "untrusted"`
+
+**つまり `untrusted` は「選べる承認ポリシー」から「プロジェクトの信頼レベル」へ移った。**
+
+### なぜ既存の検査機構が捕まえられなかったか（この回の反省）
+
+**この事実は `specs/codex/configuration.md` の `allowed_approval_policies` の行に「（`approval_policy` で直接選ぶことはできない）」として、すでに書かれていた。** 過去の巡回のどこかで一次情報から拾っていながら、**推奨側の9箇所に反映しなかった。**
+
+これは 2026-12-22 の反省「訂正は1ファイルで閉じない」と同じ骨格だが、**形が1つずれている**:
+
+- 2026-12-22 は「**訂正したつもりが1ファイルしか直っていなかった**」
+- 今回は「**訂正ですらなく、別の行に書いた新事実を、既存の推奨に反映しなかった**」
+
+**`claims` も `selfcheck` もこれを捕まえられない。** どちらも「相手側になし」「〜のみ」「〜不可」といった**否定・断定の形**を検査する機構で、`untrusted` は **肯定形の推奨**（「`untrusted` を検討」「推奨値: `untrusted`」）だったため、検査対象の文型に一度も当たらなかった。
+
+**2026-12-27 の反省「`reconciled: true` はそのページに誤りがないことの保証ではない」は正しかったが、今回はさらに一段深い**: **誤りは外部ページとの突合漏れですらなく、自リポジトリ内の2つの行の間に存在していた**。片方は正しく、片方は古い。両者は**同じ識別子 `untrusted` を共有している**のに、一方は注記の括弧内、他方は推奨表の値セルにあり、**文型が違うので既存のどの機構にも引っかからなかった**。
+
+**次回への申し送り（散文で閉じない）**: 「設定キーの**値**が廃止・改名されたとき、その値を**推奨として書いている行**を洗う」検査が無い。`claims` / `selfcheck` を補う3つ目として、**`values` 検査**（specs の設定値表で「廃止」「非推奨」「不可」と注記された値の字面を、repo 全体の推奨文脈・サンプル・`.toml` から探す）を `scripts/patrol-triage.py` に追加すべきである。**今回は追加していない。追加したら、この `untrusted` の実例を回帰ケースとして固定すること**（2026-12-23 以来「仕組みの正しさは、それが防ぐはずだった実際の失敗で固定する」が通算6回機能している）。
+
+### Phase 2: その他の収載・訂正
+
+**(1) 環境変数の節（§4）を一次情報で全面改訂**（`config-file/environment-variables.md`）
+
+- 新規収載: `CODEX_SQLITE_HOME`（`sqlite_home` 設定のほうが優先。相対パスは cwd から解決）/ `CODEX_CA_CERTIFICATE`（**`SSL_CERT_FILE` より優先**。企業 TLS 傍受環境向け）/ `SSL_CERT_FILE` / `CODEX_ACCESS_TOKEN` / ワークロード ID 3種 / インストーラ変数2種（`CODEX_NON_INTERACTIVE` / `CODEX_INSTALL_DIR`）/ `RUST_LOG`
+- `CODEX_HOME` に **「設定するならそのディレクトリが事前に存在していなければならない」** を追記（ハーネスのセットアップは `mkdir -p` を先に）
+- `CODEX_API_KEY` の公式注記 **「リポジトリ側が管理するコードを動かすときはジョブ全体ではなく実行単位で渡せ」** を収載
+- **従来書いていた `CODEX_DISABLE_PROJECT_DOC` / `CODEX_QUIET_MODE` / `DEBUG` / `GEMINI_API_KEY` / `GROQ_API_KEY` が公式本文に1件も存在しないことを確認**し、§4.4 として「依存禁止」に格下げ。**「削除された」とは書いていない** — 公式一覧自身が「内部開発用・テスト用の変数は載せない」と断っているため、動く可能性は残る。**公式が安定した公開インターフェースとして保証していない以上ハーネスが依存してはならない、という表明に留めた**（2026-12-23 以来の「ラベルは保証ではない」の系）
+- プロバイダー別 API キー名は `model_providers.<id>.env_key` でハーネス側が決めるもので、**Codex が名前を固定して読む変数ではない**ことを明記
+
+**(2) `--ignore-rules` / `--thread-source` を新規収載**（権限設計に直結）
+
+`codex exec --ignore-rules` は**その実行に限り execpolicy `.rules` を読み込まない**。**`.rules` は Codex 側の権限機構の中核（2026-12-19 巡回で収載）だが、呼び出し側がこのフラグ1つで丸ごと無効化できる。** `.rules` を安全の最終防衛線として配るハーネスは、`--ignore-rules` / `--ignore-user-config` / `--dangerously-bypass-approvals-and-sandbox` を**起動側（CI のジョブ定義・ラッパースクリプト）で塞ぐ前提**でなければ担保にならない。`mapping/shared-concepts.md` の「ルールの検証は Codex 固有の強み」の行にもこの限定を追記した。なお同名の設定キー `auto_review.ignore_rules` は**別概念**（自動レビューの除外ルール配列）。
+
+**(3) 書き込み可能ルート内の保護パス（§5.7 新設）**
+
+既定の `workspace-write` でも `<writable_root>/.git`（**ポインタファイルなら解決先も**）/ `.agents` / `.codex` / `.aws` が**再帰的に読み取り専用**。**ハーネス観点としては「エージェントにハーネス自身の設定（`.codex/`）を書き換えさせることはサンドボックス下ではできない」**ことを意味し、自己改善ワークフローの設計に直接効く。**本リポジトリのように `.codex/` をリポジトリ内に持つ構成ではとくに効く。**
+
+**(4) サンドボックスの事前検証（§5.8 新設）**
+
+`codex sandbox macos|linux|windows`（**別名 `codex debug`**、プラットフォーム別名 `codex sandbox seatbelt` / `codex sandbox landlock`）で、タスクを走らせずに**サンドボックス境界の実挙動**を確認できる。macOS は `--log-denials` で拒否を出せる。**§5.5 の `codex execpolicy check`（ルール定義の静的検証）と合わせて二段構え**になることを `mapping/` にも反映した。
+
+**(5) `[network_proxy]` の9設定（§5.9 新設）**
+
+従来は `[features] network_proxy = false` というトグルしか記録していなかったが、テーブル自体に `enabled` / `domains`（**allowlist 方式。`deny` が常に勝つ**）/ `unix_sockets` / `allow_local_binding` / `enable_socks5` / `enable_socks5_udp` / `allow_upstream_proxy` / `dangerously_allow_non_loopback_proxy` / `dangerously_allow_all_unix_sockets` の9設定がある。あわせて **DNS リバインディング対策が best-effort であること**（解決失敗・非パブリックアドレスはブロックするが、**公式は「リスクを下げるだけでなくすわけではない」と明記**し、下層での egress 制御を求める）を収載。**ハーネスが `domains` allowlist だけで安心しないこと。**
+
+**(6) Linux / WSL2 のサンドボックス前提条件**
+
+**`bubblewrap` はパッケージマネージャで手動インストールが必要で、`bwrap` 不在時 / user namespace を作れないときは起動時警告が出るだけ**。**「`sandbox_mode = workspace-write` と書いたからサンドボックスされている」という仮定は Linux/WSL2 では危険**で、本リポジトリの Mac/Windows 両対応方針における **Windows 側経路は WSL2 なのでこの条件が効く**。AppArmor の `bwrap-userns-restrict` プロファイル対処（Ubuntu 25.04 は同梱 / 24.04 は追加プロファイル）も収載。**最後の手段の `kernel.apparmor_restrict_unprivileged_userns=0` はホスト全体の防御を下げるのでハーネスの標準手順に入れない**と明記。
+
+**(7) `--search` の定義を補強**
+
+4値モードの指定フラグではなく、**`cached` → `live` の一段上げに固定されたスイッチ**（`disabled` / `indexed` はフラグでは指定できず `config.toml` か `-c` が要る）。
+
+### 手順上の発見: JSX 参照で読めない表は `codex-manual.md` に展開済みで載っている
+
+2026-12-26 巡回は「`codex exec` 固有のオプションは `developer-commands.md` の `<ConfigTable client:load options={execOptions} />` という **JSX 参照なので `.md` には展開されない**」と記録して閉じていた。**これは正しいが、回避路を探していなかった。**
+
+**`codex-manual.md`（5万行超の全ページ連結版）には同じ表が展開済み Markdown テーブルとして載っている。** `grep -n '^| \`--'` を当てればコマンド別のオプション表が素直に取れる。
+
+これによって今回2つのことができた:
+
+1. **`codex exec` の 25 行のオプション表を全行照合し、未収載だった `--ignore-rules` / `--thread-source` を発見した**
+2. **`--web-search` / `--service-tier` / `--approvals-reviewer` / メモリ読み取りフラグの4件が、`codex exec` の正準なオプション表に存在しないことを確定させた** — 4回据え置いてきた「本文未収載」が、ようやく**「探せていない」ではなく「本当に無い」**になった
+
+**「取得できない」で打ち切った記録は、`GONE` と同じ扱いをすべきだった** — 前回は取得経路の不在を結論として記録し、次の回に疑わせる仕掛けを残さなかった。2026-12-17 の「ステータスコード単体を結論の根拠にしない」と同型である。
+
+### 次回以降の TODO
+
+- **`values` 検査を `scripts/patrol-triage.py` に追加する**（上記「なぜ既存の検査機構が捕まえられなかったか」参照）。`untrusted` を回帰ケースとして固定する。**今回の最大の申し送りはこれ**
+- **`--web-search` ほか 0.180.0 の4フラグ**: 0.181.0 安定版が出たら、そのリリースノート本体の PR 一覧を見る（現時点は alpha のみ）。それまで**ハーネスから使わない**
+- **未突合 63 件の消化**（Claude 側 30 / Codex 側 28 / agentskills.io 5）。今回3件めくって**破壊的変更1件＋新規収載5群**が出た。「未突合は誤りの在庫」が**4回連続で成立**している
+- **`kb/research/2026-03-26-multi-harness-best-practices.md` の `untrusted` 記載**は日付入りの調査アーカイブなので歴史的記録として残置した。参照時は本巡回の訂正を優先すること
+
 ## 2026-12-27 — 巡回: MCP サーバーが両プラットフォームの権限境界の外にあることが公式に明文化された
 
 ### 回の規模

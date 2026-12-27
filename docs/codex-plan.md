@@ -52,7 +52,7 @@ Codex CLI を Claude の単純な変換先ではなく第一級ターゲット�
 |--------------|------|----------|
 | `safe` | 初回読解・監査 | `approval_policy = "on-request"`, `sandbox_mode = "read-only"` |
 | `author` | 通常編集 | `approval_policy = "on-request"`, `sandbox_mode = "workspace-write"` |
-| `verify` | 検証・軽自動化 | `approval_policy = "untrusted"`, `sandbox_mode = "workspace-write"` |
+| `verify` | 検証・軽自動化 | `approval_policy = "on-request"`, `sandbox_mode = "read-only"`（**2026-12-28 巡回で修正: 従来の `approval_policy = "untrusted"` は廃止され、起動を妨げうる**。specs/codex/configuration.md §5.2 参照） |
 | `ci` | 非対話実行 | `approval_policy = "never"`, `sandbox_mode = "workspace-write"`, `--ephemeral` 前提 |
 
 - `danger-full-access` と `--yolo` は初期構築では不採用とする

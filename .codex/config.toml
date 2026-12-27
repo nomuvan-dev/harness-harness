@@ -20,8 +20,11 @@ approval_policy = "on-request"
 sandbox_mode = "workspace-write"
 
 [profiles.review]
-approval_policy = "untrusted"
-sandbox_mode = "workspace-write"
+# 2026-12-28 巡回で修正: approval_policy = "untrusted" は廃止され、
+# 公式は「廃止された設定はクライアントの起動自体を妨げうる」と警告している。
+# review プロファイルは読み取り主体なので read-only + on-request に寄せる。
+approval_policy = "on-request"
+sandbox_mode = "read-only"
 model_reasoning_effort = "high"
 
 [profiles.ci]

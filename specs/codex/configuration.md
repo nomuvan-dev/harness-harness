@@ -89,7 +89,7 @@ undo = false                             # Undo 機能
 skill_mcp_dependency_install = true      # スキル依存MCPサーバーの自動インストール（stable）
 hooks = true                             # Hooks システム（0.124.0+ デフォルト有効。`features.codex_hooks` は非推奨エイリアス）
 plugin_hooks = true                      # プラグインバンドル hooks（0.131.0+ デフォルト有効）
-network_proxy = false                    # ネットワークプロキシ（0.131.0+ 段階的ロールアウト）
+network_proxy = false                    # ネットワークプロキシ（0.131.0+ 段階的ロールアウト）。**`[network_proxy]` テーブル自体に9設定がある。§5.9 参照（2026-12-28 巡回で収載）**
 daemon_updates = true                    # デーモン更新の許可（0.173.0+、2026-12-13 巡回で反映）。**managed `requirements.toml` またはローカル MDM ポリシーで `false` にすると、スケジュール更新・手動更新の双方がブロックされる**（管理者がバージョンを固定したい場合に使う）
 code_mode_host_grpc = true               # **0.172.0 で非推奨**（2026-12-13 巡回で反映）。Code Mode が全ホスト接続に gRPC を使うようになったため設定不要
 
@@ -576,28 +576,58 @@ codex -p autonomous "テストを全部実行して修正して"
 
 ## 4. 環境変数
 
-### 4.1 認証関連
+> **【2026-12-28 巡回で全面改訂】一次情報は `config-file/environment-variables.md`**: このページは「**Codex が直接読む、安定した公開環境変数**」だけを列挙し、**内部開発用・テスト用の変数は意図的に載せない**と明言している。従来この §4 に書いていた一覧は一次情報との突合を経ておらず、下記 4.4 のとおり**公式一覧に存在しない項目を4件抱えていた**。
+
+### 4.1 認証・ネットワーク
+
+| 環境変数 | 読む主体 | 説明 |
+|----------|---------|------|
+| `CODEX_API_KEY` | exec / review / TypeScript SDK / リモート exec-server | **非対話 Codex プロセスに API キーを渡す**。公式は「**リポジトリ側が管理するコードを動かすときはジョブ全体ではなく実行単位（inline）で渡せ**」と明記 — ハーネスの CI 設定で `env:` にジョブ全体で置かない |
+| `CODEX_ACCESS_TOKEN` | CLI / app-server / 信頼された自動化 | ChatGPT・Codex のアクセストークン。**永続ログインにするなら `codex login --with-access-token` にパイプする** |
+| `OPENAI_FEDERATION_RULE_ID` | ワークロード ID | そのワークロード向けに構成されたフェデレーションルールを選択 |
+| `OPENAI_IDENTITY_TOKEN_FILE` | ワークロード ID | 現在の OIDC トークン / SPIFFE JWT-SVID を含むファイルの**絶対パス** |
+| `OPENAI_WORKLOAD_IDENTITY_CONTEXT` | ワークロード ID | 監査帰属用の JSON 識別子（任意）。**認証・認可には影響しない** |
+| `CODEX_CA_CERTIFICATE` | HTTPS / login / WebSocket クライアント | PEM の CA バンドルを指す。**企業の TLS 傍受・プライベートルート証明書環境向け**。**`SSL_CERT_FILE` より優先される** |
+| `SSL_CERT_FILE` | 同上 | `CODEX_CA_CERTIFICATE` 未設定時のフォールバック |
+
+> **プロバイダー別の API キー名は固定の環境変数ではない**（2026-12-28 巡回で訂正）。従来この表に並べていた `GEMINI_API_KEY` / `GROQ_API_KEY` 等は、**`model_providers.<id>.env_key` でハーネス側が名前を決める**もので、Codex が名前を固定して読む変数ではない（§3 のモデルプロバイダー設定を参照）。公式本文は `AZURE_OPENAI_API_KEY` / `OPENROUTER_API_KEY` / `OPENAI_API_KEY` を**設定例の中で**使うが、環境変数リファレンスには載せていない。
+
+### 4.2 ホーム・状態の位置
+
+| 環境変数 | 既定 | 説明 |
+|----------|------|------|
+| `CODEX_HOME` | `~/.codex` | 設定・認証・ログ・セッション・スキル・standalone パッケージメタデータの**ルート**。CLI / IDE 拡張 / app-server / インストーラが読む。**設定するならそのディレクトリが事前に存在していなければならない**（2026-12-28 巡回で新規収載。ハーネスのセットアップスクリプトは `mkdir -p` を先に入れること） |
+| `CODEX_SQLITE_HOME` | `CODEX_HOME` | SQLite ベースの状態の置き場所。**設定キー `sqlite_home` のほうが優先される**。相対パスは**カレントディレクトリ**から解決される |
+
+### 4.2.1 インストーラ変数（2026-12-28 巡回で新規収載）
+
+`https://chatgpt.com/codex/install.sh` / `install.ps1` の standalone インストールスクリプトだけが読む。
+
+| 環境変数 | 既定 | 説明 |
+|----------|------|------|
+| `CODEX_NON_INTERACTIVE` | `false` | `1` / `true` / `yes` でインストーラのプロンプトを飛ばす。**プロンプトは既定値で応答される**ため、公式は「スクリプト化したインストール・更新向けであって、初回セットアップ向けではない」と注記 |
+| `CODEX_INSTALL_DIR` | macOS/Linux `~/.local/bin`、Windows `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin` | `codex` コマンドの設置先。**standalone パッケージキャッシュは `CODEX_HOME/packages/standalone` のまま動かない** |
+
+### 4.2.2 診断（2026-12-28 巡回で新規収載）
 
 | 環境変数 | 説明 |
 |----------|------|
-| `OPENAI_API_KEY` | OpenAI API キー |
-| `AZURE_OPENAI_API_KEY` | Azure OpenAI API キー |
-| `AZURE_OPENAI_API_VERSION` | Azure API バージョン |
-| `OPENROUTER_API_KEY` | OpenRouter API キー |
-| `GEMINI_API_KEY` | Gemini API キー |
-| `MISTRAL_API_KEY` | Mistral API キー |
-| `DEEPSEEK_API_KEY` | DeepSeek API キー |
-| `XAI_API_KEY` | xAI API キー |
-| `GROQ_API_KEY` | Groq API キー |
+| `RUST_LOG` | Rust のログフィルタと詳細度。`error` / `warn` / `info` / `debug` / `trace` のほか `codex_core=debug,codex_tui=debug` のような**ターゲット指定フィルタ**も受ける。**`codex exec` は既定で `error` 出力**で、より詳細にするには明示設定が要る |
 
-### 4.2 動作制御
+> **プレーンテキストの `codex-tui.log` はオプトイン**（2026-12-28 巡回で収載）: 対話 CLI は既定では診断を**上限付きのローカルストア**に記録し、プレーンテキストのログファイルは作らない。トラブルシュートでファイルが要るときは `log_dir` を明示する（例: `RUST_LOG=debug codex -c log_dir=./.codex-log` → `tail -F ./.codex-log/codex-tui.log`）。**非対話の `codex exec` は TUI ログファイルを別に書かず、メッセージをインラインに出す**。
 
-| 環境変数 | 説明 |
-|----------|------|
-| `CODEX_HOME` | Codex ホームディレクトリの変更（デフォルト: `~/.codex`） |
-| `CODEX_DISABLE_PROJECT_DOC` | `1` に設定すると AGENTS.md を無効化 |
-| `CODEX_QUIET_MODE` | `1` に設定するとパイプライン向けサイレントモード |
-| `DEBUG` | `true` で詳細ログを有効化 |
+### 4.4 公式一覧に存在しない従来記載（2026-12-28 巡回で要注意扱いに格下げ）
+
+以下は従来この specs が「動作制御」として断定していたが、**今回 `learn.chatgpt.com/docs/**.md` の全本文に対して引き直しても1件も当たらなかった**（2026-12-26 巡回で確立した「0 件はホスト全本文に引き直す」手順を適用）。
+
+| 従来の記載 | 今回の確認結果 |
+|-----------|--------------|
+| `CODEX_DISABLE_PROJECT_DOC`（`1` で AGENTS.md 無効化） | **公式本文に字面なし**。AGENTS.md の無効化は `--ignore-user-config` や `[projects]` 側の設定で行う |
+| `CODEX_QUIET_MODE`（パイプライン向けサイレント） | **公式本文に字面なし**。非対話の静音化は `codex exec` の既定（`RUST_LOG` が `error`）と `--json` が担う |
+| `DEBUG`（`true` で詳細ログ） | **公式本文に字面なし**。詳細ログの公式口は `RUST_LOG` |
+| `GEMINI_API_KEY` / `GROQ_API_KEY` | **公式本文に字面なし**（§4.1 の注記参照） |
+
+> **「公式一覧にない」＝「バイナリが読まない」ではない。** 環境変数リファレンス自身が「内部開発用・テスト用の変数は載せない」と断っているため、これらが今も動く可能性は残る。**しかし公式が安定した公開インターフェースとして保証していない以上、ハーネスはこれらに依存してはならない。** この格下げは「削除された」という主張ではなく、**依存禁止の表明**である（2026-12-23 巡回以来の「収載済みラベルは保証ではない」の系）。
 
 ### 4.3 シェル環境ポリシー
 
@@ -626,9 +656,22 @@ Codex CLI は **OS レベルのサンドボックス** と **承認ポリシー*
 | `danger-full-access` | 制限なし | 制限なし |
 
 OS ごとの実装:
-- **macOS**: Apple Seatbelt (`sandbox-exec`)
-- **Linux**: bubblewrap + seccomp
-- **Windows**: WSL またはネイティブサンドボックス
+- **macOS**: Apple Seatbelt (`sandbox-exec`)。**追加インストール不要で動く**
+- **Linux / WSL2**: bubblewrap + seccomp。**`bubblewrap` はパッケージマネージャで自分で入れる必要がある**（`sudo apt install bubblewrap` / `sudo dnf install bubblewrap`）
+- **Windows**: PowerShell で動かすときは**ネイティブの Windows サンドボックス**、WSL2 で動かすときは **Linux サンドボックス実装**（2026-12-28 巡回で明確化。従来「WSL またはネイティブサンドボックス」と曖昧だった）
+
+> **【2026-12-28 巡回で新規収載。ハーネスの前提条件に直結】Linux / WSL2 では `bwrap` が無いとサンドボックスが成立しない**: Codex は **`bwrap` が見つからないとき、または helper が必要な user namespace を作れないときに起動時警告を出す**。**ハーネスが「`sandbox_mode = workspace-write` を書いたからサンドボックスされている」と仮定するのは Linux/WSL2 では危険**で、セットアップ手順に `bubblewrap` の導入確認を入れること。本リポジトリの Mac/Windows 両対応方針における Windows 側経路は WSL2 なので、**この条件は Windows 側に効く**。
+>
+> **AppArmor で user namespace を制限するディストリビューションでの対処**（公式が推奨する順）:
+>
+> 1. **`bwrap` の AppArmor プロファイルを読み込む**（制限をグローバルに外さずに済むので第一選択）。**Ubuntu 25.04 では `apparmor` パッケージに `bwrap-userns-restrict` プロファイルが同梱**され、リポジトリの `bubblewrap` を入れれば追加設定なしで動く（`/etc/apparmor.d/bwrap-userns-restrict`）
+> 2. **Ubuntu 24.04 では `bubblewrap` を入れてもなお「user namespace を作れない」と警告が出ることがある**。追加プロファイルを入れて読み込む:
+>    ```bash
+>    sudo apt install apparmor-profiles apparmor-utils
+>    sudo install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/bwrap-userns-restrict
+>    sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict   # 再起動なしでカーネルに読み込む
+>    ```
+> 3. **最後の手段**として `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` で制限自体を外す。**ホスト全体の防御を下げるので、ハーネスの標準手順には入れないこと**
 
 ネットワークアクセスを選択的に有効化:
 
@@ -641,18 +684,35 @@ network_access = true
 
 | ポリシー | 動作 |
 |----------|------|
-| `untrusted` | 安全な操作は自動実行。状態変更コマンドには承認が必要 |
-| `on-request` | ファイル書き込みとシェルコマンドに承認が必要（デフォルト） |
+| ~~`untrusted`~~ | **廃止（2026-12-28 巡回で検出）。選択可能な承認ポリシーではなくなった**。書き残すと**起動を妨げうる**。移行は下記警告を参照 |
+| `on-request` | ファイル書き込みとシェルコマンドに承認が必要（デフォルト）。**サンドボックスが許す範囲のコマンドは承認なしに走る** |
 | `never` | 承認プロンプトなし（危険） |
 
 CLI フラグでの指定:
 
 ```bash
-codex --ask-for-approval untrusted "タスク"
+# codex --ask-for-approval untrusted "タスク"   # 【2026-12-28 巡回】廃止。指定不可
+codex --sandbox read-only --ask-for-approval on-request "タスク"   # 読み取り専用運用の移行先
 codex -a never "タスク"
 codex --full-auto "タスク"                # on-request + 低摩擦モード
 codex --yolo "タスク"                     # 承認・サンドボックス完全バイパス（非推奨）
 ```
+
+> **【2026-12-28 巡回で検出。破壊的変更。ハーネス保守の最優先事項】`approval_policy = "untrusted"` は廃止された**: 公式 `sandboxing.md` は「Codex and ChatGPT no longer support `untrusted` as a selectable approval policy」と明記し、`agent-approvals-security.md` の移行節は **「廃止された設定はクライアントの起動自体を妨げうる（can prevent either client from starting）」** と警告している。**ユーザー設定・プロジェクト設定・プロファイル・起動スクリプト・managed defaults のすべてから取り除くこと。**
+>
+> **移行先**（公式が示す2通り）:
+>
+> 1. **対話的な読み取り専用運用**にしたいなら `sandbox_mode = "read-only"` ＋ `approval_policy = "on-request"`（CLI なら `codex --sandbox read-only --ask-for-approval on-request`）。ただし **`on-request` ではサンドボックスが許す範囲のコマンドは承認なしに走り、読める範囲のファイルを読み、ネットワークが有効なら使う**ため、`untrusted` と等価ではない
+> 2. **「状態変更コマンドだけ承認」という厳しめの挙動を保ちたいなら、`approval_policy` を明示せず**、ユーザーレベルの `~/.codex/config.toml` に**プロジェクトエントリ**を書く:
+>
+> ```toml
+> [projects."/path/to/project"]
+> trust_level = "untrusted"
+> ```
+>
+> つまり **`untrusted` は「選べる承認ポリシー」から「プロジェクトの信頼レベル」へ移った**。`allowed_approval_policies` に `untrusted` を含める用法（§3 参照）もこの新しい意味で読むこと。
+>
+> **本巡回での反省**: この事実は specs/codex/configuration.md の `allowed_approval_policies` 行に「（`approval_policy` で直接選ぶことはできない）」として**すでに書かれていた**のに、**`untrusted` を推奨する記述が specs/mapping の計5ファイル8箇所にそのまま残っていた**。2026-12-22 巡回の反省「訂正は1ファイルで閉じない」が、**今回は「訂正ではなく、別の行に書いた新事実を既存の推奨に反映しなかった」という形で再発した**。
 
 ### 5.3 権限プロファイル
 
@@ -762,6 +822,56 @@ ChatGPT デスクトップアプリ / IDE 拡張 / CLI で共通の「ローカ�
 - **利用可能なモードはアプリのバージョン・実行環境・ローカル設定・組織の要件で変わる**（モードが無効化・非表示になることがあり、managed requirements は **Ask for approval** の方も制限しうる）。**ハーネスが特定モードの存在を前提にしないこと**
 
 ---
+
+### 5.7 書き込み可能ルート内の保護パス（2026-12-28 巡回で新規収載。ハーネス設計の前提）
+
+既定の `workspace-write` ポリシーでは、**書き込み可能ルートの中にも読み取り専用で保護されるパスがある**。保護は**再帰的**で、配下すべてが読み取り専用になる。
+
+| パス | 条件 |
+|------|------|
+| `<writable_root>/.git` | **ディレクトリでもファイルでも**読み取り専用。**ポインタファイル（`gitdir: ...`）の場合は、解決先の Git ディレクトリも読み取り専用**（＝ worktree 運用でも保護される） |
+| `<writable_root>/.agents` | ディレクトリとして存在するとき読み取り専用 |
+| `<writable_root>/.codex` | ディレクトリとして存在するとき読み取り専用 |
+| `<writable_root>/.aws` | ディレクトリとして存在するとき読み取り専用 |
+
+> **ハーネス観点**: **エージェントにハーネス自身の設定（`.codex/` 配下）を書き換えさせることはサンドボックス下ではできない**。「ハーネスを自己改善させる」ワークフローを組むなら、`workspace-write` のままでは成立せず、**承認を通すか、書き込み対象を `.codex/` の外に置く設計**が要る。本リポジトリのように `.codex/` をリポジトリ内に持つ構成では**とくに効く**。
+> **`.git` 保護は「エージェントが履歴を書き換えられない」ことを意味する**（`git` コマンド自体は承認を経て走るが、ファイルとしての直接改変は塞がれる）。
+
+### 5.8 サンドボックスの事前検証（2026-12-28 巡回で新規収載）
+
+**コマンドがサンドボックス下でどう扱われるかを、実際のタスクを走らせずに確かめる公式コマンドがある**。
+
+```bash
+codex sandbox macos   [--permissions-profile <name>] [--log-denials] [COMMAND]...
+codex sandbox linux   [--permissions-profile <name>] [COMMAND]...
+codex sandbox windows [--permissions-profile <name>] [COMMAND]...
+```
+
+- **`codex debug` は `codex sandbox` の別名**。プラットフォームヘルパーにも別名があり、**`codex sandbox seatbelt`（macOS）/ `codex sandbox landlock`（Linux）**で呼べる
+- **`--log-denials`（macOS）で拒否されたアクセスを出せる**ため、`writable_roots` や保護パスの調整時に効く
+- **`--permissions-profile <name>` で特定の権限プロファイルを指定して検証できる**
+
+> **ハーネス観点**: §5.5 の `codex execpolicy check` が**ルール定義の静的検証**であるのに対し、こちらは**サンドボックス境界の実挙動の検証**である。両者は補完関係で、ハーネスが配る権限設定の CI 回帰テストは「`execpolicy check` でルールを、`codex sandbox` で境界を」の二段で組める。**ただし §5.5 の注記のとおり、`--ignore-rules` 等で呼び出し側が無効化できる点は変わらない。**
+
+### 5.9 `[network_proxy]` — サンドボックス化ネットワークの詳細設定（2026-12-28 巡回で新規収載）
+
+従来この specs は `[features] network_proxy = false` というトグルだけを記録していたが、**`[network_proxy]` テーブル自体に9つの設定がある**。**既定は off** で、有効化してもコマンドのネットワークアクセスが既に有効でなければ起動しない。
+
+| 設定 | 既定 | 挙動 |
+|------|------|------|
+| `enabled` | `false` | **コマンドのネットワークアクセスが既に有効なときに限り**サンドボックス化ネットワークを開始する |
+| `domains` | 未設定 | **allowlist 方式**。`allow` ルールを足すまで外部宛先は一切許可されない。完全一致ホスト・スコープ付きワイルドカード・グローバル `*` を書ける。**`deny` が常に勝つ** |
+| `unix_sockets` | 未設定 | 明示的な `allow` を足すまで Unix ソケット宛先は許可されない |
+| `allow_local_binding` | `false` | **ローカル・プライベートネットワーク宛先をブロック**。ローカル IP リテラルか `localhost` の allow を明示するか、より広いローカル／プライベートアクセスに明示的にオプトインしない限り通らない |
+| `enable_socks5` | `true` | ポリシーが許すとき SOCKS5 を公開 |
+| `enable_socks5_udp` | `true` | SOCKS5 が使えるとき UDP over SOCKS5 を許可 |
+| `allow_upstream_proxy` | `true` | 環境変数由来の上流プロキシを尊重させる |
+| `dangerously_allow_non_loopback_proxy` | `false` | **危険**。プロキシリスナを loopback の外に露出しうる |
+| `dangerously_allow_all_unix_sockets` | `false` | **危険**。Unix ソケット allowlist をバイパスする |
+
+> **`dangerously_*` の2つは意図的に信頼境界を広げる設定**で、公式は「厳密に統制された環境でのみ使え」としている。**ただし Unix ソケットプロキシを有効にしているとき、非 loopback バインドを要求してもリスナは loopback のみに留まる**ため、サンドボックス化ネットワークがローカルデーモンへのリモートブリッジにはならない。
+>
+> **DNS リバインディング対策（best-effort）**: ホスト名を許可する前に DNS と IP の分類チェックを行う。**①解決の失敗・タイムアウトはブロック、②非パブリックアドレスに解決されるホスト名はブロック。** ただし公式は**「リバインディングのリスクを下げるだけで、なくすわけではない」**と明記しており（完全な防止には transport 層での解決済み IP ピン留めが要る）、**敵対的 DNS が脅威モデルに入るなら、より下層でも egress 制御を掛けること**を求めている。**ハーネスが `domains` allowlist だけで安心しないこと。**
 
 ## 6. Skills
 
