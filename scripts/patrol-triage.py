@@ -12,6 +12,7 @@ patrol-docs スキルの散文手順を実行可能にしたもの。スキル�
   python3 scripts/patrol-triage.py claims [keyword ...]
   python3 scripts/patrol-triage.py recent <YYYY-MM-DD> [本文ディレクトリ]
   python3 scripts/patrol-triage.py selfcheck
+  python3 scripts/patrol-triage.py values
   python3 scripts/patrol-triage.py selftest
 """
 import fnmatch
@@ -337,6 +338,164 @@ def selfcheck():
           "肯定か否定かを読まない**。")
 
 
+
+# ---------------------------------------------------------------------------
+# values: 廃止・非推奨と注記された「設定値」が、推奨文脈に残っていないか
+#
+# 2026-12-28 巡回の反省。`approval_policy = "untrusted"` が廃止された事実は
+# specs/codex/configuration.md の allowed_approval_policies の行に注記として
+# すでに書かれていたのに、**推奨として書いている9箇所**（specs の推奨表、
+# mapping の変換表、docs のプロファイル設計、そして自分の .codex/config.toml）
+# に反映されていなかった。公式は「廃止された設定はクライアントの起動自体を
+# 妨げうる」と警告しており、実際に本リポジトリ自身のハーネスが壊れていた。
+#
+# claims / selfcheck はどちらも「相手側になし」「〜不可」という**否定・断定の
+# 形**を検査する機構で、`untrusted` は**肯定形の推奨**だったため、既存のどの
+# 検査にも一度も当たらなかった。値の廃止はキーの廃止と違って字面が死なない
+# ——キーは残り、値だけが無効になるので、キー名での照合では見つからない。
+# ---------------------------------------------------------------------------
+
+# 「この値はもう使うな」と specs 側が言っている行を拾う。
+DEPRECATED_RE = re.compile(r"廃止|非推奨|サポートされなくなった|指定不可|使えなくなった")
+
+# 値が推奨・設定として書かれている文脈。ここに廃止値があれば赤信号。
+# 「廃止」等の語を同じ行に含む行は、注記そのものなので除外する。
+RECOMMEND_GLOB = [
+    "specs/**/*.md", "mapping/**/*.md", "docs/**/*.md",
+    "templates/**/*", ".codex/*.toml", ".claude/*.json",
+]
+
+
+# 値だけを見ると `true` / `false` / `env` のような一般語を拾って全件 HIT に
+# なる（最初の実装がこれで、68 件中 68 件＝100% が HIT になった。比率が 100%
+# に振り切れたら自分の判定コードを読むという 2026-12-21 巡回の規則どおり、
+# データではなく抽出を疑って書き直した）。**値は単独では意味を持たない。**
+# 判定は必ず「どのキーの、どの値か」という組で行う。
+PAIR_RE = re.compile(
+    r'`?([a-z][a-z0-9_.]{3,})`?\s*=\s*[`"\']([a-z][a-z0-9_-]{2,})[`"\']')
+
+
+def key_value_pairs(line):
+    """行から (キー, 値) の組を抜く。`approval_policy = "untrusted"` の形。"""
+    return {(m.group(1).split(".")[-1], m.group(2))
+            for m in PAIR_RE.finditer(line)}
+
+
+# 注記の行は、廃止された組と**その移行先**を同じ行に並べることが多い。
+# 2026-12-28 巡回の実例:
+#   「`on-request` ＋ `trust_level = "untrusted"` …（従来の
+#     `approval_policy = "untrusted"` は廃止済み）」
+# 素朴に「廃止を含む行の全ペア」を候補にすると、**移行先のほうを廃止値として
+# 登録してしまい、自分が今日書いた正しい記述を HIT として挙げる**（実際に
+# 2件そうなった）。廃止マーカーが**その組の直後**に来るものだけを採る。
+NOTE_WINDOW = 48
+
+
+def deprecated_pairs_in(line):
+    """この行が「廃止」と名指ししている組だけを返す。"""
+    out = set()
+    for m in PAIR_RE.finditer(line):
+        tail = line[m.end():m.end() + NOTE_WINDOW]
+        if DEPRECATED_RE.search(tail):
+            out.add((m.group(1).split(".")[-1], m.group(2)))
+    return out
+
+
+def deprecated_pairs():
+    """specs/ の注記から「廃止された (キー, 値)」の候補を集める。
+
+    注記側は「組が明示されていて、かつ廃止マーカーがその組の直後にある行」に
+    限る。取りこぼしは許容する代わりに、偽陽性を出さない側に倒す（値だけを
+    バッククォートで書いた注記は拾えない。収載時はキーと値を組で書くこと）。
+    """
+    found = {}
+    for f in sorted(glob.glob("specs/**/*.md", recursive=True)):
+        if f.endswith("changelog.md"):
+            continue
+        for i, line in enumerate(
+                io.open(f, encoding="utf-8", errors="replace"), 1):
+            if not DEPRECATED_RE.search(line):
+                continue
+            for pair in deprecated_pairs_in(line):
+                found.setdefault(pair, []).append((f, i))
+    return found
+
+
+def pair_hits(pairs):
+    """廃止された組が「注記でない行」に現れる箇所を返す。"""
+    out, seen = [], set()
+    for pat in RECOMMEND_GLOB:
+        for f in sorted(glob.glob(pat, recursive=True)):
+            if not os.path.isfile(f) or f in seen:
+                continue
+            seen.add(f)
+            if f.endswith("changelog.md") or "update-history" in f:
+                continue
+            for i, line in enumerate(
+                    io.open(f, encoding="utf-8", errors="replace"), 1):
+                if DEPRECATED_RE.search(line) or "巡回で" in line:
+                    continue          # 注記・訂正記録そのもの
+                for pair in key_value_pairs(line) & pairs:
+                    out.append((f, i, pair, line.rstrip()))
+    return out
+
+
+def values():
+    cand = deprecated_pairs()
+    hits = pair_hits(set(cand))
+    print(f"specs/ が「廃止・非推奨」と注記している (キー, 値) の組: {len(cand)} 件")
+    for (k, v), where in sorted(cand.items()):
+        print(f"  候補  {k} = \"{v}\"  （{where[0][0]}:{where[0][1]}）")
+    if not hits:
+        print("\n  推奨文脈・設定ファイルへの残存: 0 件")
+        print("  → 候補が 0 件に近いときは PAIR_RE を先に疑うこと"
+              "（注記が値だけをバッククォートで書いていると組が取れない）。")
+        return []
+    print(f"\n  廃止された組が注記でない行に残っている箇所: {len(hits)} 件")
+    for f, i, (k, v), line in hits:
+        w = "、".join(f"{a}:{b}" for a, b in cand[(k, v)][:2])
+        print(f"  HIT  {f}:{i}  {k} = \"{v}\"  （廃止の注記: {w}）")
+        print(f"       {line[:150]}")
+    print("  → **とくに .toml / .json は実際に動く設定なので最優先で直す**。")
+    return hits
+
+
+def _values_regression():
+    """判定関数の回帰ケース。live なデータではなく合成行で固定する。
+
+    2026-12-25 巡回で確立: 直したら壊れる回帰ケースは回帰ケースではない。
+    実際に起きた失敗（approval_policy = "untrusted" が .codex/config.toml に
+    残っていた）を合成行で再現する。
+    """
+    KEY = ("approval_policy", "untrusted")
+    cases = [
+        # (行, その行が「廃止の注記」か, 組として検出されるべきか)
+        ('approval_policy = "untrusted"', False, True),
+        ('| `strict` | — | `approval_policy = "untrusted"` | 読み取りのみ |', False, True),
+        ('codex --ask-for-approval untrusted "タスク"', False, False),
+        ('approval_policy = "on-request"', False, False),
+        ('`approval_policy = "untrusted"` は**廃止**された', True, True),
+    ]
+    bad = 0
+    for line, is_note, want in cases:
+        note = bool(DEPRECATED_RE.search(line))
+        if note != is_note:
+            bad += 1
+        if (KEY in key_value_pairs(line)) != want:
+            bad += 1
+    # 一般語で全件 HIT になった初版の退行を防ぐ: true/false は組にならない
+    if key_value_pairs('| `respectGitignore` | 尊重（デフォルト: `true`） |'):
+        bad += 1
+    # 2026-12-28 に実際に出た偽陽性: 注記行が移行先を同じ行に並べているとき、
+    # 移行先（trust_level = "untrusted"）を廃止値として登録してはならない。
+    note = ('| 自動化 | `on-request` ＋ `[projects."<p>"] trust_level = "untrusted"` '
+            '| `workspace-write` | 訂正: 従来の `approval_policy = "untrusted"` は廃止 |')
+    got = deprecated_pairs_in(note)
+    if got != {("approval_policy", "untrusted")}:
+        bad += 1
+    return bad, len(cases) + 2
+
+
 def selftest():
     """パターン書式が実際に機能するかを検算する。0 件一致は書式ミスを疑う。"""
     meta = json.load(open(META))
@@ -426,6 +585,16 @@ def selftest():
           f"現在の疑い {len(sc)} 件")
     bad += 0 if sok else 1
 
+    # values(): 値の廃止はキー名での照合に引っかからない（2026-12-28 巡回）。
+    vbad, vtot = _values_regression()
+    vcand = len(deprecated_pairs())
+    vok = vbad == 0 and vcand > 0
+    print(f"values: 判定関数の回帰ケース {vtot} 件 -> "
+          f"{'OK' if vbad == 0 else f'MISS（{vbad} 件）'} / "
+          f"廃止注記の (キー, 値) 候補 {vcand} 件"
+          f"{'' if vcand else ' ←候補 0 件は PAIR_RE が壊れている'}")
+    bad += 0 if vok else 1
+
     print("selftest:", "PASS" if bad == 0 else f"FAIL ({bad} 件)")
     return bad
 
@@ -436,6 +605,9 @@ def main():
         sys.exit(1 if selftest() else 0)
     if cmd == "selfcheck":
         selfcheck()
+        return
+    if cmd == "values":
+        values()
         return
     if cmd == "claims":
         claims(sys.argv[2:])
