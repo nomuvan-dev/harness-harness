@@ -74,15 +74,31 @@ codex --ask-for-approval never "現在読み込まれている指示ファイル
 |-------------|-------------------|----------------|------|
 | 初回導入・評価段階 | `on-request` | `read-only` | 全操作を確認して挙動を把握 |
 | 日常的な開発作業 | `on-request` | `workspace-write` | ファイル編集・コマンドの承認を都度判断 |
-| 信頼済みタスクの自動化 | `untrusted` | `workspace-write` | 安全な操作は自動実行、状態変更のみ承認 |
+| 信頼済みタスクの自動化 | `on-request` ＋ `[projects."<path>"] trust_level = "untrusted"` | `workspace-write` | 安全な操作は自動実行、状態変更のみ承認。**2026-12-28 巡回で訂正: 従来ここに書いていた `approval_policy = "untrusted"` は廃止済みで、起動を妨げうる**（下記警告を参照） |
 | CI/CD パイプライン | `never` | `workspace-write` | 非対話環境向け。サンドボックスで安全性を担保 |
 | 完全自律実行 | `never` | `danger-full-access` | 隔離された VM/コンテナ内でのみ使用 |
+
+> **【2026-12-28 巡回で検出。破壊的変更。ハーネス保守の最優先事項】`approval_policy = "untrusted"` は廃止された**: 公式 `sandboxing.md` は「Codex and ChatGPT no longer support `untrusted` as a selectable approval policy」と明記し、`agent-approvals-security.md` の移行節は **「廃止された設定はクライアントの起動自体を妨げうる（can prevent either client from starting）」** と警告している。**ユーザー設定・プロジェクト設定・プロファイル・起動スクリプト・managed defaults のすべてから取り除くこと。**
+>
+> **移行先**（公式が示す2通り）:
+>
+> 1. **対話的な読み取り専用運用**にしたいなら `sandbox_mode = "read-only"` ＋ `approval_policy = "on-request"`（CLI なら `codex --sandbox read-only --ask-for-approval on-request`）。ただし **`on-request` ではサンドボックスが許す範囲のコマンドは承認なしに走り、読める範囲のファイルを読み、ネットワークが有効なら使う**ため、`untrusted` と等価ではない
+> 2. **「状態変更コマンドだけ承認」という厳しめの挙動を保ちたいなら、`approval_policy` を明示せず**、ユーザーレベルの `~/.codex/config.toml` に**プロジェクトエントリ**を書く:
+>
+> ```toml
+> [projects."/path/to/project"]
+> trust_level = "untrusted"
+> ```
+>
+> つまり **`untrusted` は「選べる承認ポリシー」から「プロジェクトの信頼レベル」へ移った**。`allowed_approval_policies` に `untrusted` を含める用法（§3 参照）もこの新しい意味で読むこと。
+>
+> **本巡回での反省**: この事実は specs/codex/configuration.md の `allowed_approval_policies` 行に「（`approval_policy` で直接選ぶことはできない）」として**すでに書かれていた**のに、**`untrusted` を推奨する記述が specs/mapping の計5ファイル8箇所にそのまま残っていた**。2026-12-22 巡回の反省「訂正は1ファイルで閉じない」が、**今回は「訂正ではなく、別の行に書いた新事実を既存の推奨に反映しなかった」という形で再発した**。
 
 ### 2.2 段階的な緩和アプローチ
 
 1. `on-request` + `read-only` から開始
 2. Codex の挙動に慣れたら `workspace-write` に緩和
-3. 信頼できるタスクパターンが確立されたら `untrusted` を検討
+3. 信頼できるタスクパターンが確立されたら、**`approval_policy` を明示せず `[projects."<path>"] trust_level = "untrusted"`** を検討（**2026-12-28 巡回で訂正: `approval_policy = "untrusted"` は廃止**）
 4. `never` は CI/CD またはサンドボックス環境でのみ使用
 
 ### 2.3 プロファイルによる使い分け
