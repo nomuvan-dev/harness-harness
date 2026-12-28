@@ -157,6 +157,7 @@ Claude Code の組み込みツール一覧。**ここに書かれたツール名
   - サブエージェントが `tools` フィールドに `Glob` / `Grep` を列挙し `Bash` を持たない（そのサブエージェントのみ。`--agent` でメインセッションとして走る場合はセッション全体）
 - Glob は更新時刻順、**100 件で打ち切り**（切り詰めフラグが Claude に見える）。**既定で `.gitignore` を尊重しない**。変更用の環境変数は `CLAUDE_CODE_GLOB_NO_IGNORE`（`false` で `.gitignore` 尊重）と `CLAUDE_CODE_GLOB_HIDDEN`（`false` でドットファイル除外）。いずれも `@` 補完・Grep・Read には影響しない
 - Grep は ripgrep ベースで **POSIX grep ではなく ripgrep の正規表現構文**。`.gitignore` を尊重する（gitignore されたファイルはパスを直接指定すれば読める）
+- **【2026-12-29 巡回で新規収載。偽の「0 件」の原因になる】Claude のシェル内の `grep`（組み込み `ugrep`）は、再帰検索からバイナリファイルと gitignore 済みファイルを除外する**（macOS / Linux / WSL の既定）。**「あるはずの文字列が 0 件」になったらまずこれを疑うこと**。それらも含めて検索させるには **`command grep -ra`**（システムの `grep` を実行）を使う。**`Grep` ツール（ripgrep）の gitignore 尊重とは別経路の除外**で、こちらはバイナリ除外も伴う点が異なる
 - 出力モード: `files_with_matches`（既定） / `content` / `count`。`content` でマッチありパターンの最終マッチを超える `offset` を指定すると `No entries at this offset` が返る（「マッチなし」と誤読しない）。`count` は**ファイルごとのマッチ行数**とその合計（2026-12-17 巡回で訂正: 公式の記述が「match count per file」→「**number of matching lines** per file」に変わった。**改行にマッチしうる `multiline` パターンのときだけマッチ数を数える**）。合計は `head_limit` / `offset` による切り詰めに関係なく全件を数える（2026-11-03 ドキュメント改訂で確認）
 - **権限判定は探索ディレクトリの存在確認より前に行われる**（Glob / Grep 共通、公式ドキュメント明文化）。[作業ディレクトリ](https://code.claude.com/docs/en/permissions#working-directories)外の存在しない `path` に対しても読み取り権限チェックは走るため、**パスに対して権限プロンプトが出たことはそのパスが存在する証拠にはならない**（情報漏洩を避けるための挙動）
 - `pattern` / `path` に NUL バイトが含まれる場合はエラーを返し、Claude に除去を求める

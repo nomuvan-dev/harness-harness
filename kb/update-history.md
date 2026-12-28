@@ -1,5 +1,62 @@
 # harness-harness 更新履歴
 
+## 2026-12-29 — 巡回: 公式サイト全体のアンカー正規化で「93 件変化」が水増しされた回／`claims` が裸の「なし」セルを一度も見ていなかった
+
+### 回の規模
+
+追跡 239 URL のうちハッシュが動いたのは **93 件**。**しかしこの回の大半は公式サイト全体のアンカーリンク正規化**（本文中のリンクに `#cli-flags` のような節フラグメントが付与された）で、**差分行の大部分は意味を持たない**。
+
+- **Claude Code**: 新リリースなし（v2.1.358 のまま）。changelog ページ自体はバイト単位で同一
+- **Codex**: 安定版 0.180.0 のまま。GitHub プレリリースは `alpha.30` → `alpha.34`。**`.md` 実変更は4回連続でゼロ**
+
+未突合は **63 → 60**（正味 −3）、新規追加は**ゼロ**（規則10を満たす）。Phase 3.5 は `last_patrol: 2026-12-27` が7日以内のためスキップ。
+
+> **【この回の手順上の知見】回の重さは「ハッシュが動いた件数」でも測れない。** 2026-12-22 に「changelog ではなく `.md` の変化件数で測る」と書いたが、**今回それに従うと「93 件＝大型回」と見積もって精読量を誤る**。リンクのフラグメント差だけの行を機械的に落とすと、**実質的な変更があるのは 50 件**だった。**正しい尺度は「ノイズを落とした後の差分」**である。あわせて、このフィルタは**使い捨てのワンライナーで書かず**スクリプト化した（2026-12-24 の「使い捨てだからこそ誰も検算しない」の延長）。
+
+### Phase 0: 前回導入した仕組みの検算 — PASS（通算7回連続）
+
+`selftest` の6機構（`excluded` / `claims` / `recent` / `probes` / `selfcheck` / `values`）がすべて PASS。**前回導入した `values` を実際に動かし、2026-12-28 に9箇所直した `approval_policy = "untrusted"` の推奨が 0 件に戻っていることを確認した**（＝前回の修理そのものの検算が済んだ）。
+
+### Phase 0.5: 前回収載した 30 件の再読 — `GONE` 0 件
+
+`recent 2026-12-28 <W>/pages` で 21 行が `OK`、`KEY?` 9 件（自分で付けた日本語の節見出しで英字識別子を持たないもの）。規則どおり、`OK` でも疑義を書き添えた行は本文を読み直した（`CODEX_DISABLE_PROJECT_DOC` は今回も全本文に字面なし＝「依存禁止」の格下げは維持。`--web-search` も正準なオプション表に不在のまま）。
+
+### この回の最重要: 自分の判定器が「最も圧縮された断定」を一度も見ていなかった
+
+`claims` が `mapping/codex-to-claude.md` の「Claude はサンドボックス内ネットワーク制御の細かい設定なし」を挙げた。**裏を取ると誤りで、しかも向きが逆だった** — `specs/claude/configuration.md` には **`sandbox.network.*` が9キー**書かれており、**Codex の `network_access` のほうが on/off の粗いブール**である。
+
+**問題はここから。** 同じ主張が `mapping/shared-concepts.md:149` にも `| **ネットワーク制御** | なし | ... |` という形であったのに、**`claims` はそれを挙げなかった**。原因は `CLAIM_RE` が `対応なし` / `設定なし` のような**複合形しか見ておらず、表セルが裸の「なし」1語**という**最も圧縮された断定を取りこぼしていた**こと。**`selfcheck` 側の `NEGATION_RE` には最初から裸の「なし」が入っており、2つの判定器が食い違ったまま9日間動いていた。**
+
+- **これは「訂正は1ファイルで閉じない」（2026-12-22）の6例目だが、原因が新しい**。これまでの素通りは*表記の揺れ*（`web_search` / `Web 検索` / `Web検索`）が原因だったが、**今回は判定器が片方の文型を知らなかった**。揺れに強くしても、**文型を知らなければ同じ穴が空く。**
+- **検出器を2つ持つなら、否定の語彙は共有させること。** 別々に育てた結果、弱いほうが主経路（`claims`）だった。
+- 対処: `BARE_NONE_CELL_RE`（**セル全体が「なし」**であることを要求。散文中の「代替なし」「制限なしで使える」は拾わない）を追加し、`is_claim_line()` に集約。断定行は **99 → 104 件**に増え、**うち5件は一度も検査されたことがない行**だった。
+- **回帰ケースは実際の失敗で固定した**（`| **ネットワーク制御** | なし | ... |` が挙がること＋散文の「なし」を拾わないこと、計6ケースを合成行で）。`selftest` に追加して PASS を確認。
+
+### specs / mapping への反映
+
+**Claude Code 側**
+
+- `specs/claude/tools.md` §3.4: **Claude のシェル内の `grep`（組み込み `ugrep`）は再帰検索からバイナリと gitignore 済みファイルを除外する**。回避は **`command grep -ra`**。**このスキル自身が繰り返してきた「偽の 0 件」の一因がこれで説明できる**
+- `specs/claude/best-practices.md`: **`auto` モードの分類器が「事前に対象を確認できない削除」を判断できる環境は限定**。**ネイティブ Windows の Git Bash は v2.1.358+ でようやく対象**（それ以前は分類器が一切関与しない）
+- `specs/claude/hooks.md`: **`ConfigChange` は skill / command / agent のファイルがまとめて変わると全体で1回だけ発火しうる**。`file_path` は**ファイル1つ、またはそれらを含むフォルダ**
+- `specs/claude/configuration.md`: **`CLAUDE_CODE_SKIP_PROMPT_HISTORY` を新規収載**（対象は対話 / `-p` / Agent SDK。**抑止しても一部のセッションファイルは残る**）、**実行中ターンへの `/fast` は ON / OFF で非対称**、**`OTEL_METRICS_INCLUDE_RESOURCE_ATTRIBUTES`** と **Desktop ローカルセッションのテレメトリ属性は managed 設定の `env` からしか入らない**
+- `specs/claude/skills-and-commands.md`: **mods の `tool.call` matcher には `Bash` と `Monitor` の両方が要る**（**settings hooks の `Bash` matcher は Monitor 由来のシェルコマンドでも発火し、権限ルールも自動で効くのに、mods だけ明示が要るという三者三様の非対称**）、**プラグインをアンインストールしても MCP のサインイントークンは残り失効もされない**、**Code Review / PR Steward のリポジトリ単位の月次支出上限**（**Code Review は足りなくなるとスキップ／PR Steward は停止前に超過しうる**）
+- `specs/claude/mcp.md`: **Clear authentication は認可サーバーが対応していれば失効も要求するが、非対応なら有効なまま残る**
+
+**Codex 側**
+
+- `specs/codex/configuration.md` §Windows 固有設定を**全面改訂**。従来 `elevated` / `unelevated` の2値しか載せず **`elevated` を「推奨」と誤記**していたが、公式の推奨は **`mxc`**。**`unelevated` はネットワーク分離が弱く deny-read 非対応**で、**deny-read を担保にしたハーネスは `unelevated` に落ちた端末で担保を失う**。deny-read グロブの**起動時スナップショット**、MXC の**子プロセス一括停止**、`requirements.toml` による強制、Windows 10 の前提も収載
+- `mapping/codex-to-claude.md` / `mapping/shared-concepts.md`: **ネットワーク制御の「Claude 側になし」「Codex の方が細かい」を訂正**（2ファイル同時）
+
+### 本文から消えた3件はいずれも機能削除ではなかった
+
+`otelHeadersHelper` 失敗の通知経路 / `CLAUDE_CODE_SKIP_PROMPT_HISTORY` の「全モード」記述 / Glob の NUL バイト検査が `-` 側に出たが、**3件とも一次定義ページ（`errors.md` / `env-vars.md` ほか）に健在**で、記述の集約だった。**2026-12-25 に確立した「削除を見たら一次定義ページまで読む」手順が3件連続で機能した。**
+
+### 次回以降の TODO
+
+- **未突合 60 件の消化**（とくに Codex 側の `config-file/config-advanced.md` / `reference/settings.md` / `cyber-safety/recommended-configuration.md`。**`reconciled: true` は正しさの保証ではない**ので、断定行検査と併走させる）
+- **`selfcheck` の構造的な盲点**: 今回の誤りは `selfcheck` では原理的に拾えなかった。主題セルの識別子が **Codex 側のキー（`network_access`）なのに、否定しているのは Claude 側の能力**だったため、反対側 specs を引く設計では照合キーが主題セルに存在しない。**「主題は A 側のキー、否定は B 側の能力」という行の検査方法**を次回考えること
+
 ## 2026-12-28 — 巡回: 自リポジトリが「起動を妨げうる」廃止設定を9箇所で推奨し、自分の `.codex/config.toml` にも書いていた
 
 ### 回の規模

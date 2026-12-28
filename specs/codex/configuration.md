@@ -149,12 +149,31 @@ granular.request_permissions = true     # request_permissions ツール承認
 granular.skill_approval = true          # スキルスクリプト承認
 ```
 
-#### Windows 固有設定
+#### Windows 固有設定（2026-12-29 巡回で全面改訂。一次情報は `windows/windows-sandbox.md`）
+
+**Windows のサンドボックス実装は3つあり、推奨は従来 specs に無かった `mxc`**（従来この節は `elevated` / `unelevated` の2値しか載せておらず、`elevated` を「推奨」と書いていた）。
 
 ```toml
+[features]
+prefer_mxc = true          # 対応デバイス・ポリシーなら MXC を使う（非対応なら従来の選択・セットアップにフォールバック）
+
 [windows]
-sandbox = "elevated"       # "elevated"（推奨、管理者権限必要） / "unelevated"
+sandbox = "elevated"       # レガシーのフォールバック指定。"elevated" / "unelevated" / "mxc"（明示選択）
 ```
+
+| 実装 | 位置づけ | ハーネス設計上の含意 |
+|:--|:--|:--|
+| `mxc` | **対応デバイスでの推奨**。ネイティブのプロセス分離を使い、**管理者承認のセットアップ・追加 Windows アカウント・ローカルファイアウォール規則が不要** | **Microsoft Execution Containers が要る**: Windows 11 **24H2（build 26100.9278）/ 25H2（build 26200.9278）以降**。非対応／ポリシー禁止の環境で `windows.sandbox = "mxc"` を明示すると**失敗する** |
+| `elevated` | MXC が使えない／無効化されているときの**優先レガシー**。管理者承認のセットアップが必要（専用の低権限サンドボックスユーザー・ファイアウォール規則・ローカルポリシー変更）。コマンド自体は管理者権限なしで走る | 管理端末ではセットアップ手順自体がブロックされることがある |
+| `unelevated` | 管理者承認が組織ポリシーで取れないときの**二次フォールバック**。現在のユーザー由来の制限トークン＋ACL 境界、ファイアウォールではなく環境レベルのオフライン制御 | **【重要】ネットワーク分離が `elevated` より弱く、かつ「読み取り拒否パス」（deny-read）に非対応**。**deny-read を安全の担保にしているハーネスは、`unelevated` に落ちた Windows 端末では担保がまるごと消える** |
+
+- **MXC 対応確認は1コマンドで試せる**（0.162.0+。保存済みの選択を変えずに検証できる）:
+  `codex -c windows.sandbox=mxc sandbox --include-managed-config --permission-profile :workspace -- cmd.exe /d /c echo MXC_OK`（`MXC_OK` と終了コード `0` が期待値）
+- **MXC の互換上の注意**: ①managed ネットワークは実質 `allow_local_binding = true` を要し、**ホストの loopback 上のサービスへの双方向接続を許す**（プロキシのドメイン規則は効くが、プロキシ側の追加のプライベートネットワーク宛先チェックは外れる）、②**フォアグラウンドのコマンドが終わると残りの子プロセスも停止する**（**デタッチした開発サーバーに依存するワークフローは要検証**）
+- **deny-read グロブの評価タイミング（MXC / `elevated` 共通。Linux / WSL と同じ）**: **各サンドボックスプロセスの起動時点でマッチしたファイル**が対象。**後から作られたファイルは、その実行中プロセスからは読める**。長時間動くシェル・スクリプト・ウォッチャー・開発サーバーは**自分の寿命の間ずっと起動時スナップショットを持ち続ける**（Codex セッション全体ではない）
+- **組織側の強制**（`requirements.toml`）: `[windows] allow_mxc = false` で MXC を自動選択・明示選択ともに禁止。`[windows] allowed_sandbox_implementations = ["elevated"]` で `unelevated` へのフォールバックを禁止（**`mxc` は制限しない**。両レガシーを許すなら両方列挙し、未選択時は `elevated` が優先される）。`features.prefer_mxc = true` は既定配布・要件強制のどちらでも配れるが、**いずれもレガシーフォールバックは許す**
+- **Windows バージョン前提**: Windows 11 が推奨。**Windows 10 は best effort で 1809 以降が実質必要**（ConPTY 等のモダンコンソール対応に依存）。`winget` が使える前提
+- ネイティブ Windows サンドボックスを既定とし、**Linux ネイティブのツールチェーンが要る／既に WSL2 に寄っている／ネイティブ実装が要件を満たさない場合に WSL** を選ぶ（公式の指針）
 
 #### 0.140〜0.144 の注目デフォルト変更・設定関連機能（2026-06〜07）
 
