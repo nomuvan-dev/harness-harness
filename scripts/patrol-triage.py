@@ -31,6 +31,20 @@ CLAIM_RE = re.compile(
     r"対応なし|相当なし|機能なし|設定なし|概念なし|固有|変更不可"
     r"|のみサポート|のみ対応|できない|固定|不可")
 
+# 2026-12-29 巡回で追加。上の CLAIM_RE は複合形（対応なし / 設定なし …）しか
+# 見ないため、**表セルが裸の「なし」1語**という最も圧縮された断定を取りこぼして
+# いた。実害: `| **ネットワーク制御** | なし | network_access = true/false |` が
+# 2ファイル中1ファイルしか挙がらず、**Claude 側に sandbox.network.* が9キー
+# あるのに「なし」と書いた誤り**が残った（selfcheck 側の NEGATION_RE には最初
+# から裸の「なし」が入っており、2つの判定器が食い違っていた）。
+# 散文中の「代替なし」等を拾わないよう、**セル全体が「なし」であること**を要求する。
+BARE_NONE_CELL_RE = re.compile(r"\|\s*\**\s*なし\s*\**\s*(?=\|)")
+
+
+def is_claim_line(line):
+    """表の行が『未検証の断定』かを判定する。"""
+    return bool(CLAIM_RE.search(line) or BARE_NONE_CELL_RE.search(line))
+
 
 def expand_braces(p):
     """'a/{x,y}.md' -> ['a/x.md', 'a/y.md']"""
@@ -79,7 +93,7 @@ def claim_rows(path):
     """mapping/ の表から (主題, 行番号, 行) を返す。主題 = 表の第1セル。"""
     out = []
     for i, line in enumerate(io.open(path, encoding="utf-8"), 1):
-        if not line.startswith("|") or not CLAIM_RE.search(line):
+        if not line.startswith("|") or not is_claim_line(line):
             continue
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if len(cells) < 2:
@@ -526,6 +540,28 @@ def selftest():
           f"{len(probe)} 件 / {len(probe_files)} ファイル "
           f"-> {'OK' if ok else 'MISS（抽出が壊れている）'}")
     bad += 0 if ok else 1
+
+    # claims(): 裸の「なし」セルを断定として拾えるか（2026-12-29 巡回で追加）。
+    # 実際の失敗で固定する: `| **ネットワーク制御** | なし | ... |` が拾えず、
+    # Claude 側に sandbox.network.* が9キーあるのに「なし」と書いた誤りが残った。
+    # データではなく判定関数を合成行で試す（2026-12-25 に確立した方針）。
+    none_cases = [
+        ("| **ネットワーク制御** | なし | `network_access = true/false` |", True),
+        ("| **上書きファイル** | なし | `AGENTS.override.md` |", True),
+        ("| **X** | **なし** | Y |", True),
+        ("| `/foo` | **対応なし** | 代替なし |", True),   # 従来形も拾い続けること
+        ("| **モデル** | `opus` | `gpt-5.6` |", False),   # 断定でない行
+        ("| **メモ** | 制限なしで使える | — |", False),   # 散文中の「なし」は拾わない
+    ]
+    nbad = 0
+    for line, want in none_cases:
+        got = is_claim_line(line)
+        if got != want:
+            nbad += 1
+            print(f"  MISS 裸なしセル判定: want={want} got={got}  {line}")
+    print(f"claims（裸の「なし」セル）: 回帰ケース {len(none_cases)} 件 "
+          f"-> {'OK' if nbad == 0 else 'MISS'}")
+    bad += nbad
 
     # recent(): 前回収載した事実を読み直せるか（2026-12-23 巡回で追加）。
     # 2026-12-22 に収載した事実のうち2件が 1〜2 日で反転していた実例を固定。

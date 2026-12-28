@@ -450,6 +450,11 @@ auto mode は分類器モデルの判断であり、hard rule ではない（間
 - 定常的に止められるルーチン操作は `autoMode.allow` / `autoMode.environment` に平文英語で記述。`/auto-mode-setup` が `environment` の下書きを生成
 - **`"$defaults"` を各リストに必ず残す**（無いと組み込みルールを置き換えてしまう。`soft_deny` では force push・本番デプロイの組み込みブロックが消える）
 - **`autoMode` ブロックは `~/.claude/settings.json` のみ有効**（プロジェクト settings の `autoMode` は分類器が無視）
+- **【2026-12-29 巡回で新規収載。Mac / Windows 両対応ハーネスに直結】事前に対象を確認できない削除（`rm -rf "$DIR"/*` のように展開結果が実行時にしか決まらないもの）を分類器が承認・ブロックできるのは、以下のいずれかの環境に限る**。**それ以外の環境では、この種の `rm` は分類器の判断対象にならない**ため、`auto` モードを「危険な削除は分類器が止める」前提で配ってはならない（止めたいなら deny ルールか hook に置く。上記の「絶対禁止は deny ルールか hook」と同じ原則）
+  - [クラウドセッション](https://code.claude.com/docs/en/claude-code-on-the-web.md)
+  - macOS / Linux / WSL で **v2.1.340+** かつ **feature-flag 取得が有効**
+  - **ネイティブ Windows の Git Bash で `rm` を実行する場合は v2.1.358+** かつ feature-flag 取得が有効（**Windows 側はこのバージョンまで対象外だった**）
+  - Claude Desktop (3P) のローカルセッションで Claude Code が macOS / Linux は v2.1.347+、Windows は v2.1.358+
 - Manual モードでプロンプトが多すぎる場合は `/fewer-permission-prompts` が最近のトランスクリプトから読み取り専用の Bash/MCP 呼び出しを抽出して許可リスト化
 
 ### 6.5 並列作業によるスケーリング

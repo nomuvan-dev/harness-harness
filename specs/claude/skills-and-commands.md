@@ -381,7 +381,7 @@ Claude Code に同梱されるスキル:
 | `/add-dir <path>` | ワーキングディレクトリ追加 |
 | `/agents` | ~~サブエージェント管理~~ **v2.1.198 でウィザード削除**。サブエージェントの作成・管理は Claude に依頼するか `.claude/agents/` を直接編集 |
 | `/skills` | スキル一覧。type-to-filter 検索ボックスで即座に絞り込み（v2.1.121。v2.1.247 から name だけでなく description / source も検索対象）。`t` でトークン数ソート、`Space` または `Enter`（`Enter` は v2.1.247+）で Claude と `/` メニューに対する可視性をサイクル、`Esc` で保存して閉じる。プラグインスキル・frontmatter に `disable-model-invocation: true` を持つスキル・managed settings や `--settings` の `skillOverrides` 対象のスキルはサイクル不可 |
-| `/plugin` | プラグイン管理（マーケットプレース、インストール、有効化/無効化）。`claude plugin prune` で孤立した自動インストール依存を削除、`plugin uninstall --prune` でカスケード削除（v2.1.121）。マーケットプレース browse ペインに projected context cost（ターン当たり・呼び出し当たりのトークン推定）を表示（v2.1.143）。Discover/Browse 画面でインストール前にプラグインが提供する commands / agents / skills / hooks / MCP/LSP サーバーをプレビュー（v2.1.145） |
+| `/plugin` | プラグイン管理（マーケットプレース、インストール、有効化/無効化）。`claude plugin prune` で孤立した自動インストール依存を削除、`plugin uninstall --prune` でカスケード削除（v2.1.121）。**【2026-12-29 巡回で収載。アンインストールでは消えないもの】アンインストールしても、そのプラグインの MCP サーバーに対するサインイントークンは手元に残り、失効（revoke）もされない**。サービス側が接続済みアプリを一覧できるなら、そこから Claude Code を削除する必要がある（**プラグインを外せば権限も切れる、と考えてはならない**）。マーケットプレース browse ペインに projected context cost（ターン当たり・呼び出し当たりのトークン推定）を表示（v2.1.143）。Discover/Browse 画面でインストール前にプラグインが提供する commands / agents / skills / hooks / MCP/LSP サーバーをプレビュー（v2.1.145） |
 | `/plugin list` | インストール済みプラグイン一覧表示。`--enabled` / `--disabled` フィルタ対応（v2.1.163） |
 | `claude plugin enable/disable` | 依存関係を強制。`disable` は他の有効プラグインの依存先を拒否し disable-chain ヒントを表示。`enable` は推移的依存を強制有効化（v2.1.143） |
 | `claude plugin configure <plugin>` | プラグインのオプション一覧と未設定項目を表示。`--values-stdin` で stdin から読んだ新値を保存（v2.1.285）。`claude plugin install --config` では `<server>.<key>=<value>` 形式でバンドル `.mcpb` MCP サーバー自身の設定もインストール時に指定可能（`/plugin` → Configure を経ずに起動できる）。**v2.1.292 で `claude plugin install --marketplace <source>` 追加**: 未登録ならマーケットプレースを追加（`claude plugin marketplace add` と同じポリシーチェック下）してからそのプラグインをインストール |
@@ -513,6 +513,12 @@ MCPサーバーが公開するプロンプトは `/mcp__<server>__<prompt>` 形�
 > **公式 WARNING**: **レビューを省くと PR Steward のコミットが未レビューのままマージされうる** — 必須チェックの **Claude Code Review** は**通ってしまう**ため。有効化する前に、**ブランチルールで push ごとに承認を要求する**こと。Claude Approvals を使っているなら[人間のレビューなしのマージを許していないか](https://code.claude.com/docs/en/approvals-github-rules.md#merges-without-human-review)も確認する。スキップ時のチェックランのタイトルは **Code review skipped: PR Steward's own push** で、`@claude review` コメントで後追いレビューできる。
 >
 > **スイッチを入れても課金レビューが走るケース**: ①PR のレビューがキュー中 / 実行中に PR Steward が push した、②他人がコミットしてレビューが終わっていない上に PR Steward が push した。
+
+> **【2026-12-29 巡回で新規収載】リポジトリ単位の月次上限（Monthly spend limit）**
+>
+> Owner は**リポジトリごとに月次の支出上限**を設定できる。**Code Review と PR Steward は別枠**で、片方だけの設定も可。金額は**米ドル・定価ベース（割引前）**で、組織の他の上限も引き続き効く。設定場所は **Organization settings > Claude Ship** の各リポジトリ **Edit** ダイアログの **Monthly spend limit** 行。**Repositories テーブル下の「Monthly spend limit per repository」で全リポジトリ共通の既定値**を置ける（各リポジトリがそれぞれ満額を持つ。個別設定があればそちらが優先。個別欄を空にすると既定値に戻る）。
+>
+> **上限到達時の振る舞いが2エージェントで異なる**: **Code Review は1回分に足りなくなった時点で課金レビューをスキップする**（PR には budget メッセージが出る）。**PR Steward は一時停止 / 停止するが、停止前に上限を超えて消費しうる**。**＝無人運用の予算ガードとしては Code Review のほうが硬く、PR Steward は超過を前提に見積もること。**
 >
 > **Claude Approvals 側の反応は一通りでない**: ポリシーが Code Review の結果を使う条件を持つ場合、スキップされたレビューに対して ①`reuse` キーが保持する過去のレビュー結果を数える（= **Code Review がスキップしたコミットでも Claude Approvals チェックが通りうる**）、②Approvals 自身が課金レビューを起動する、③Claude Approvals チェックを失敗させる（`@claude review` で結果を与え直す）、のいずれにもなりうる。
 >
@@ -829,6 +835,10 @@ first-mod/
 | 他の mod | `plugin.register`（ロード拒否可。`e.uses` に validate と同じ hooks / calls 一覧）、`engine.create`（mods API の加工） |
 | テレメトリ | `telemetry.log` / `telemetry.mark`（インストール mod は `{ to: 'collector' }` フィルタ必須） |
 | settings hooks | `classic.<Event>`（`classic.Stop` 等。`e` は settings hook の stdin JSON） |
+
+> **【2026-12-29 巡回で新規収載。mod でシェルコマンドを止める設計の前提】`tool.call` / `tool.check` の matcher には `Bash` と `Monitor` の両方を書くこと**: Claude はシェルコマンドを **Bash ツールだけでなく Monitor ツールでも実行できる**ため、`{ tool: 'Bash' }` だけのガードは Monitor 経由を素通りさせる。公式例も `{ tool: ['Bash', 'Monitor'] }` に改められた。**WebSocket を見張る Monitor 呼び出しには `command` が無い**ので `e.command ?? ''`（`tool.check` では `e.input.command?.`）と書く。Windows / PowerShell 経路を塞ぐなら `PowerShell` も足す。
+>
+> **settings.json 側のフックとは前提が違う点に注意**: settings hooks の `Bash` matcher は **Monitor が起動するシェルコマンドでも発火する**（[hooks.md](hooks.md) §「Monitor コマンドのマッチ」参照）。**mods の `tool.call` はツール名そのものでマッチするため自動では被らない**。権限ルール（`permissions.allow` / `deny` の `Bash(...)`）は Monitor のコマンドにもそのまま適用される——**「権限ルールは自動で効く / settings フックも効く / mods フックだけ明示が要る」という三者三様の非対称**であり、ここを取り違えると塞いだつもりの経路が空く。
 
 mods API の各メソッド（`fs.read` 等）もイベントとして後続 mod の呼び出しをインターセプトできる。フックの実行順は tier（`prepend` → `user` → `append` → `builtin`）で、`next.to(e, tier)` による後続スキップは prepend / append 配置の mod のみ可能。**v2.1.321+ では Claude Code 自身のアクションにも一部のイベントが発火**する（`next.origin.plugin` が `engine` かで判別。拒否する前に確認すること）。特に `http.fetch` イベントは `next.origin` が `{plugin: 'engine', tier: 'core'}` のときモデルリクエスト等 Claude Code 自身のリクエストで、`e.init.compress`（フック後にボディ圧縮。`e.init.body` は非圧縮）や `value.isStreaming`（Claude Code 自身がボディを読むため `value.text` は空。`status` / `headers` を読む）を持つ。組み込みガードがロードされている環境では**組織の mod でない限りこれらのイベントは届かない**（2026-11-15 巡回で反映）。また **`{plugin: '*'}` フィルタは v2.1.323+**（それ以前は `plugin` なしが全 mod にマッチし `{plugin: '*'}` は動かない。両バージョン対応は `ui.press` / `ui.input` / `ui.select` では `{plugin: /./}`、`ui.focus` / `ui.render` では `on('ui.*', hook)` で `next.event` を確認する）。
 

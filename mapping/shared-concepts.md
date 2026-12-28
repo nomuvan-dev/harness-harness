@@ -146,7 +146,7 @@ servers:
 | **無制限** | サンドボックス無効化 | `sandbox_mode = "danger-full-access"` | 同等（非推奨） |
 | **macOS 実装** | Apple Seatbelt | Apple Seatbelt | 同じ OS 機構 |
 | **Linux 実装** | サンドボックス | bubblewrap + seccomp | OS レベルは異なる可能性あり |
-| **ネットワーク制御** | なし | `network_access = true/false` | Codex の方が細かい |
+| **ネットワーク制御** | **`sandbox.network.*`（9キー）** | `network_access = true/false` ＋ 権限プロファイルのネットワークルール / `[network_proxy]` | **2026-12-29 巡回で訂正（従来「Claude: なし / Codex の方が細かい」は二重に誤り）**: Claude は `allowedDomains` / `deniedDomains` / `strictAllowlist` / `allowLocalPorts` / `allowLocalBinding` / `allowUnixSockets` / `allowAllUnixSockets` / `allowMachLookup` / `tlsTerminate` を持つ。**`network_access` 単体との比較ならドメイン粒度を持つ Claude 側が細かい**。ただし **Codex は `[network_proxy]`（9設定）と権限プロファイルのネットワークルールを併せ持つ**ので、「どちらが細かい」ではなく**層が違う**（Claude はサンドボックス設定に集約、Codex は権限プロファイル／プロキシに分散）と読むこと。**`sandbox.network.*` は macOS 限定のキーを多く含む点にも注意**（`allowUnixSockets` / `allowLocalBinding` / `allowLocalPorts` 等は Linux / WSL2 で無効または別キー） |
 | **保護対象** | プロジェクト外ファイル | `.git`, `.agents/`, `.codex/` + プロジェクト外 | 保護範囲が若干異なる |
 
 ---

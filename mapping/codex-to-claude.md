@@ -108,7 +108,7 @@ echo "プロファイル '$1' を有効化しました"
 | `sandbox_mode = "read-only"` | `sandbox.*` 設定 | Claude もサンドボックスをサポート |
 | `sandbox_mode = "workspace-write"` | デフォルト動作 | Claude はプロジェクトディレクトリへの書き込みをデフォルト許可 |
 | `sandbox_mode = "danger-full-access"` | `/sandbox` でサンドボックス無効化 | 両方とも非推奨 |
-| `[sandbox_workspace_write] network_access = true` | **対応なし** | Claude はサンドボックス内ネットワーク制御の細かい設定なし |
+| `[sandbox_workspace_write] network_access = true` | **`sandbox.network.*`（9キー）** | **2026-12-29 巡回で訂正（従来「対応なし。Claude は細かい設定なし」は誤り。しかも向きが逆だった）**: Claude 側は `sandbox.network.allowedDomains` / `deniedDomains` / `strictAllowlist` / `allowLocalPorts` / `allowLocalBinding` / `allowUnixSockets` / `allowAllUnixSockets` / `allowMachLookup` / `tlsTerminate` を持つ。**Codex の `network_access` はサンドボックス内ネットワークの on/off を決める粗いブール**であり、**ドメイン単位の許可・拒否まで入れると細粒度は Claude 側が上**（Codex 側でドメインを絞るのは権限プロファイルのネットワークルールや `[network_proxy]`）。変換は `network_access = true` → 必要なドメインだけ `allowedDomains` に列挙するのが素直 |
 | macOS: Apple Seatbelt | macOS: Apple Seatbelt | 同じ OS 機構を使用 |
 | Linux: bubblewrap + seccomp | Linux: 同様のサンドボックス | プラットフォーム依存 |
 
