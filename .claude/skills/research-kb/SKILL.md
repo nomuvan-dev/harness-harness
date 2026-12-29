@@ -118,8 +118,11 @@ public_twin: "kb/domains/xxx/overview.md"  # 対応するpublic文書があれ�
 codex exec --full-auto "以下のプロジェクトを徹底調査して、analysis.mdとtakeaways.mdを作成して。
 対象: <URL>
 GitHubソースコード、Web評判、harness-harnessへの適用可否を評価して。
-結果を /tmp/codex-research/<name>/ に出力して。"
+結果を \"$OUTDIR\" に出力して。"
 ```
+（`OUTDIR` は呼び出し側で `OUTDIR="${TMPDIR:-${TEMP:-/tmp}}/codex-research/<name>"` のように解決する）
+
+> **一時ディレクトリは OS から取得すること（2026-12-30 巡回で修正。ネイティブ Windows には `/tmp` が無い）**: 上の例の出力先はシェル側で `TMPDIR`（POSIX）/ `TEMP`（Windows）を解決してから渡す。Mac/Windows 両対応が本リポジトリの前提である以上、スキルのサンプルにパスを直書きしないこと。
 
 Codex exec失敗時はClaude単独で完遂する（Codex依存にしない）。
 

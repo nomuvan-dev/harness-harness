@@ -74,7 +74,7 @@ codex --ask-for-approval never "現在読み込まれている指示ファイル
 |-------------|-------------------|----------------|------|
 | 初回導入・評価段階 | `on-request` | `read-only` | 全操作を確認して挙動を把握 |
 | 日常的な開発作業 | `on-request` | `workspace-write` | ファイル編集・コマンドの承認を都度判断 |
-| 信頼済みタスクの自動化 | `on-request` ＋ `[projects."<path>"] trust_level = "untrusted"` | `workspace-write` | 安全な操作は自動実行、状態変更のみ承認。**2026-12-28 巡回で訂正: 従来ここに書いていた `approval_policy = "untrusted"` は廃止済みで、起動を妨げうる**（下記警告を参照） |
+| 信頼済みタスクの自動化 | `on-request` | `workspace-write` | 安全な操作は自動実行、状態変更のみ承認。**2026-12-28 巡回で訂正: 従来ここに書いていた `approval_policy = "untrusted"` は廃止済みで、起動を妨げうる**（下記警告を参照）。**2026-12-30 巡回で再訂正: 前回ここに併記した `[projects."<path>"] trust_level = "untrusted"` は削除した——`on-request` を明示すると**プロジェクト由来のポリシーを上書きする**ため、両者を併記すると `trust_level` が効かない**（打ち消し合う組み合わせだった）。より厳しくしたいなら下記警告の移行先2（`approval_policy` を書かない）を、但し書き3点ごと参照すること |
 | CI/CD パイプライン | `never` | `workspace-write` | 非対話環境向け。サンドボックスで安全性を担保 |
 | 完全自律実行 | `never` | `danger-full-access` | 隔離された VM/コンテナ内でのみ使用 |
 
@@ -92,13 +92,19 @@ codex --ask-for-approval never "現在読み込まれている指示ファイル
 >
 > つまり **`untrusted` は「選べる承認ポリシー」から「プロジェクトの信頼レベル」へ移った**。`allowed_approval_policies` に `untrusted` を含める用法（§3 参照）もこの新しい意味で読むこと。
 >
+> **【2026-12-30 巡回で追補。移行先2には但し書きが3つあり、前回はそのどれも書いていなかった】**: 前回は `sandboxing.md` の廃止警告だけを読んで移行先を2通り書いたが、**一次情報 `agent-approvals-security.md` の移行節を最後まで読むと、移行先2は3つの条件に縛られている**。
+>
+> 1. **`approval_policy = "on-request"` を明示すると、プロジェクト由来のポリシーを上書きする**（Explicitly setting `on-request` overrides the project-derived policy）。**移行先2は「`approval_policy` を書かないこと」自体が条件**であって、`on-request` と併記した時点で `trust_level` は効かない。**前回この表の「信頼済みタスクの自動化」行に `on-request` ＋ `trust_level = "untrusted"` と書いたのは、互いに打ち消し合う組み合わせだった**（2026-12-30 巡回で訂正済み）
+> 2. **managed `allowed_approval_policies` に `untrusted` が含まれていなければ、この経路は許可されない**（managed `allowed_approval_policies` must include `untrusted` to permit it）。**管理下の組織では移行先2が使えないことがある**ため、ハーネス側は移行先1にフォールバックできる形で書くこと
+> 3. **移行先2はプロジェクトローカル設定を無効化する**（This also disables project-local configuration）。**プロジェクトに `.codex/config.toml` を配るハーネス（本リポジトリ自身を含む）は、この経路と両立しない。** 承認が外れるのは execution-policy ルール（`.rules`）が許すコマンドのみ
+>
 > **本巡回での反省**: この事実は specs/codex/configuration.md の `allowed_approval_policies` 行に「（`approval_policy` で直接選ぶことはできない）」として**すでに書かれていた**のに、**`untrusted` を推奨する記述が specs/mapping の計5ファイル8箇所にそのまま残っていた**。2026-12-22 巡回の反省「訂正は1ファイルで閉じない」が、**今回は「訂正ではなく、別の行に書いた新事実を既存の推奨に反映しなかった」という形で再発した**。
 
 ### 2.2 段階的な緩和アプローチ
 
 1. `on-request` + `read-only` から開始
 2. Codex の挙動に慣れたら `workspace-write` に緩和
-3. 信頼できるタスクパターンが確立されたら、**`approval_policy` を明示せず `[projects."<path>"] trust_level = "untrusted"`** を検討（**2026-12-28 巡回で訂正: `approval_policy = "untrusted"` は廃止**）
+3. 信頼できるタスクパターンが確立されたら、**`approval_policy` を明示せず `[projects."<path>"] trust_level = "untrusted"`** を検討（**2026-12-28 巡回で訂正: `approval_policy = "untrusted"` は廃止**）。**2026-12-30 巡回で追補: この経路はプロジェクトローカル設定を無効化し、managed `allowed_approval_policies` に `untrusted` が要る。プロジェクトに `.codex/config.toml` を配るハーネスでは採れない**（上記警告の但し書き3点を参照）
 4. `never` は CI/CD またはサンドボックス環境でのみ使用
 
 ### 2.3 プロファイルによる使い分け

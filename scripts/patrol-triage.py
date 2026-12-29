@@ -631,8 +631,190 @@ def selftest():
           f"{'' if vcand else ' ←候補 0 件は PAIR_RE が壊れている'}")
     bad += 0 if vok else 1
 
+    nok, ncases = _noise_regression()
+    print(f"noise: 判定関数の回帰ケース {ncases} 件 -> {'OK' if nok else 'MISS あり'}")
+    bad += 0 if nok else 1
+
+    pok, pcases = _promises_regression()
+    print(f"promises: 判定関数の回帰ケース {pcases} 件 -> {'OK' if pok else 'MISS あり'}")
+    bad += 0 if pok else 1
+
     print("selftest:", "PASS" if bad == 0 else f"FAIL ({bad} 件)")
     return bad
+
+
+# --- noise: 「実質的な変更」と「整形ノイズ」を分ける -----------------------
+# 2026-12-29 巡回は 93 件の changed の大半が公式サイト全体のアンカーリンク正規化
+# （リンク先に `#cli-flags` のような節フラグメントが付いただけ）で、実質は 50 件だった。
+# そのとき「落とし方をスクリプトに置く」と記録したが実装されず、2026-12-30 の Phase 0 で
+# 未実装が発覚した。ここに置く。使い捨てのワンライナーで書かないこと。
+
+# ](...#frag) / ](...#frag "title") のフラグメントだけを落とす
+_LINK_FRAG_RE = re.compile(r'(\]\([^()\s]*?)#[A-Za-z0-9._-]+(?=[)\s])')
+# 画像 CDN のビルドハッシュ（2026-12-30 巡回で追加。この回のノイズは前回と形が違った）
+_CDN_HASH_RE = re.compile(r'(mintcdn\.com/[a-z0-9-]+/)[A-Za-z0-9_-]{8,}(/)')
+_CDN_QS_RE = re.compile(r'([?&](?:n|s|v)=)[A-Za-z0-9_-]{8,}')
+
+
+def normalize_cosmetic(text):
+    """整形ノイズだけを落とした正規形を返す。実質的な語は一切触らない。
+
+    注意: ノイズの「形」は回ごとに変わる。2026-12-29 はリンクのアンカー
+    フラグメント、2026-12-30 は画像 CDN のビルドハッシュだった。
+    前回の形に合わせた正規化は、今回の形を1件も落とさない。
+    新しい形を見つけたらここに足し、回帰ケースも同時に足すこと。
+    """
+    text = _LINK_FRAG_RE.sub(r'\1', text)
+    text = _CDN_HASH_RE.sub(r'\1<HASH>\2', text)
+    text = _CDN_QS_RE.sub(r'\1<HASH>', text)
+    return text
+
+
+def noise(pages_root, urls=None, cache_root=None):
+    """changed と判定された URL を、実質変更 / ノイズのみ に分類する。"""
+    cache_root = cache_root or MD_CACHE
+    if urls is None:
+        urls = sorted(json.load(open(META))["urls"])
+    real, noise_only, nocache = [], [], []
+    for u in urls:
+        f = re.sub(r'/', '_', u.replace('https://', ''))
+        new_p = os.path.join(pages_root, f)
+        old_p = os.path.join(cache_root, f)
+        if not os.path.exists(old_p) or not os.path.exists(new_p):
+            nocache.append(u)
+            continue
+        a = open(old_p, encoding='utf-8', errors='replace').read()
+        b = open(new_p, encoding='utf-8', errors='replace').read()
+        if a == b:
+            continue
+        if normalize_cosmetic(a) == normalize_cosmetic(b):
+            noise_only.append(u)
+        else:
+            real.append(u)
+    print(f"実質変更 {len(real)} / 整形ノイズのみ {len(noise_only)} "
+          f"/ 本文キャッシュなし {len(nocache)}")
+    if not noise_only:
+        print("  ←ノイズ 0 件。正規化が効いていない可能性を疑うこと"
+              "（前回は 93 件中 43 件がノイズだった）")
+    for u in real:
+        print("  REAL  " + u)
+    for u in nocache:
+        print("  NEW?  " + u)
+    return real, noise_only, nocache
+
+
+def _noise_regression():
+    """実際の失敗（アンカーリンク正規化）で固定した回帰ケース。"""
+    cases = [
+        # (old, new, ノイズのみか)
+        ("See [flags](/docs/en/cli-reference) for more.",
+         "See [flags](/docs/en/cli-reference#cli-flags) for more.", True),
+        ("See [flags](/docs/en/cli-reference#a) for more.",
+         "See [flags](/docs/en/cli-reference#b) for more.", True),
+        # 実質的な変更はノイズに吸収されてはならない
+        ("The default is `manual`.", "The default is `auto`.", False),
+        ("See [flags](/docs/en/cli-reference) for more.",
+         "See [flags](/docs/en/other-page#cli-flags) for more.", False),
+        # リンクテキスト自体の見出し記法（# 始まりの行）は触らない
+        ("# Heading\n", "# Heading changed\n", False),
+        # 2026-12-30 巡回の実際のノイズ: 画像 CDN のビルドハッシュ
+        ("![x](https://mintcdn.com/claude-code/H7YQo-xfDxC94ETh/images/a-light.png?fit=max&n=H7YQo-xfDxC94ETh&q=85&s=f27b570ff81c2a316bef487645b1331c)",
+         "![x](https://mintcdn.com/claude-code/DEDiQLmRznKLGtmF/images/a-light.png?fit=max&n=DEDiQLmRznKLGtmF&q=85&s=ea474b1cca274314b24378a8565eeb43)",
+         True),
+        # 画像の差し替え（ファイル名が変わる）はノイズではない
+        ("![x](https://mintcdn.com/claude-code/AAAAAAAAAAAAAAAA/images/a-light.png?n=AAAAAAAAAAAAAAAA)",
+         "![x](https://mintcdn.com/claude-code/AAAAAAAAAAAAAAAA/images/b-light.png?n=AAAAAAAAAAAAAAAA)",
+         False),
+    ]
+    bad = 0
+    for old, new, want in cases:
+        got = normalize_cosmetic(old) == normalize_cosmetic(new)
+        if got != want:
+            bad += 1
+            print(f"  MISS  noise: {old!r} vs {new!r} -> {got}, 期待 {want}")
+    return bad == 0, len(cases)
+
+
+
+# --- promises: 「次回はそのページを当たる」と自分で書いた宿題の宛先が、
+#     そもそも巡回対象に入っているかを検査する ------------------------------
+# 2026-12-30 巡回の最大の反省。2026-12-26 に「`enterprise/managed-configuration.md`
+# 側は未突合＝次回はそちらを当たること」と正しく書き残していたのに、そのページは
+# `excluded` の `learn.chatgpt.com/docs/enterprise/*` に吸収されていて巡回対象に
+# 入らず、3回据え置かれた。宿題の宛先が excluded なら、宿題は永久に消化されない。
+
+# 本文中で名指しされるページ名（`enterprise/managed-configuration.md` 等）
+_PAGE_RE = re.compile(r'`([a-z0-9][a-z0-9/_-]*\.md)`')
+# 宿題であることを示す語
+_PROMISE_RE = re.compile(r'次回|未突合|当たるこ|確認すること|要確認|そちらを')
+
+
+def promises(index_path=None):
+    meta = json.load(open(META))
+    tracked = set(meta["urls"])
+    tracked_tails = {u.rsplit('/docs/', 1)[-1] if '/docs/' in u else u.rsplit('/', 1)[-1]
+                     for u in tracked}
+    tracked_tails |= {t.split('/')[-1] for t in tracked_tails}
+    pats = patterns(meta)
+    index = set()
+    if index_path and os.path.exists(index_path):
+        index = {l.strip() for l in open(index_path) if l.strip()}
+
+    rows = []
+    for path in sorted(glob.glob("specs/**/*.md", recursive=True)
+                       + glob.glob("mapping/*.md") + glob.glob("docs/**/*.md",
+                                                               recursive=True)):
+        for i, line in enumerate(io.open(path, encoding="utf-8"), 1):
+            if not _PROMISE_RE.search(line):
+                continue
+            for page in set(_PAGE_RE.findall(line)):
+                rows.append((path, i, page, line.strip()))
+
+    if not rows:
+        print("promises: 宿題の宛先が1件も抽出できなかった"
+              " ←_PAGE_RE / _PROMISE_RE が壊れている可能性")
+        return rows
+
+    bad = []
+    for path, i, page, line in rows:
+        if page in tracked_tails or page.split('/')[-1] in tracked_tails:
+            continue
+        # 索引に存在するのに未追跡なら、excluded に吸収されていないか見る
+        cand = [u for u in index if u.endswith('/' + page) or u.endswith(page)]
+        reason = None
+        for u in cand:
+            r = excluded_reason(u, pats)
+            if r:
+                reason = r
+                break
+        bad.append((path, i, page, bool(cand), reason))
+
+    print(f"promises: 宿題として名指しされたページ {len(rows)} 件 / "
+          f"巡回対象に入っていない宛先 {len(bad)} 件")
+    for path, i, page, in_index, reason in bad:
+        tag = "EXCLUDED" if reason else ("UNTRACKED" if in_index else "NOT-IN-INDEX")
+        print(f"  {tag:12} {page}  ({path}:{i})"
+              + (f"\n      ← excluded: {reason}" if reason else ""))
+    return bad
+
+
+def _promises_regression():
+    """実際の失敗（enterprise/managed-configuration.md）で固定した回帰ケース。"""
+    cases = [
+        ("`enterprise/managed-configuration.md` 側は未突合＝次回はそちらを当たること",
+         ["enterprise/managed-configuration.md"]),
+        ("本文は `config-file/config-reference.md` を参照（通常の参照。宿題ではない）", []),
+        ("次回は `a/b.md` と `c.md` の両方を確認すること",
+         ["a/b.md", "c.md"]),
+    ]
+    bad = 0
+    for line, want in cases:
+        got = sorted(_PAGE_RE.findall(line)) if _PROMISE_RE.search(line) else []
+        if sorted(set(got)) != sorted(want):
+            bad += 1
+            print(f"  MISS  promises: {line!r} -> {got}, 期待 {want}")
+    return bad == 0, len(cases)
+
 
 
 def main():
@@ -647,6 +829,17 @@ def main():
         return
     if cmd == "claims":
         claims(sys.argv[2:])
+        return
+    if cmd == "promises":
+        promises(sys.argv[2] if len(sys.argv) > 2 else None)
+        return
+    if cmd == "noise":
+        if len(sys.argv) < 3:
+            sys.exit("usage: patrol-triage.py noise <pages-dir> [urls-file]")
+        us = None
+        if len(sys.argv) > 3:
+            us = [l.strip() for l in open(sys.argv[3]) if l.strip()]
+        noise(sys.argv[2], us)
         return
     if cmd == "recent":
         if len(sys.argv) < 3:

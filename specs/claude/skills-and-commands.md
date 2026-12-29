@@ -522,6 +522,20 @@ MCPサーバーが公開するプロンプトは `/mcp__<server>__<prompt>` 形�
 >
 > **Claude Approvals 側の反応は一通りでない**: ポリシーが Code Review の結果を使う条件を持つ場合、スキップされたレビューに対して ①`reuse` キーが保持する過去のレビュー結果を数える（= **Code Review がスキップしたコミットでも Claude Approvals チェックが通りうる**）、②Approvals 自身が課金レビューを起動する、③Claude Approvals チェックを失敗させる（`@claude review` で結果を与え直す）、のいずれにもなりうる。
 >
+> **【2026-12-30 巡回で新規収載。セキュリティ直結。`reuse: false` は「push のたびに承認を取り直す」ことを保証しない】`approvals.yml` の `reuse` の意味が公式本文で明確化され、`false`／キー省略でも過去の承認・分類器の回答が数えられる例外が明文化された**: `approvals-policy.md` に **What can still count after a push** 節が新設され、**`reuse` キーを省略しても `false` にしても**、次の場合は過去の承認・回答が**引き続き数えられる**と明記された。
+>
+> - **どのルールにも一致しないファイルだけを変更した push** — 従来の表は `false` を「ルールのファイルが1つでも変われば何も残らない」と書いており、**例外の存在が読み取れなかった**
+> - **diff が、承認・レビュー・分類器回答を与えられた時点のバージョンに戻った**場合（承認 / Code Review の pass / `repo/`・`org/` 分類器の回答）
+>
+> **したがって「`reuse: false` にしておけば push ごとに人間の承認を取り直せる」という前提のブランチ保護設計は成り立たない。** 無人運用（PR Steward・`/ship`）と組み合わせる場合は、**作者を除外する `seats` 条件**（`seats: [{ count: 2, from: [humans, "!pr/authors"] }]`）を併用すること。
+>
+> あわせて同回で判明した2点:
+>
+> - **`reuse: <condition>` の射程が広がった**: 従来は「seats と**ルールが読む**分類器」だったが、**ルールが読む分類器に加えて `advisory` に列挙した分類器の過去の回答**も対象になった。**`advisory` は「ルールの判定に使わない」つもりで並べるキーなので、そこに書いた分類器の回答が再利用対象に入る点は直感に反する**（しかも `advisory` の `repo/` 分類器は**実行ごとに課金**され、`claude/code_review` は **Code Review をオフにしていても push ごとに課金されうる**）
+> - **オーバーライドで `reuse` 値を外す書式は `reuse: unset`**（従来は `false` の説明文に混ぜて書かれていた）
+>
+> **【同回】ポリシーファイルの構文規則2点が厳密化**: ①条件の**内側**の `!` 項目は**シングルクォート**、**外側**はダブルクォート（未クォートは Approvals が拒否）、②**1ファイル1 YAML ドキュメント**でなければ拒否、アンカー / エイリアス / `!!` タグは最低でも警告。なお従来あった「スペースでインデントする」の明記は本文から削除された（YAML 一般の規則のため）。
+
 > あわせて、**PR Steward を mute しているとウォッチ開始時の「Claude PR Steward」コメントは出ない**（`claude-pr-steward-watching` ラベルだけが付く）。ウォッチが始まったかの判定は**ラベルで行うこと**。
 
 > Enterprise プランでは、Owner が他のメンバーに **Claude Ship Admin** 権限を与えて **Code Review / PR Steward / Claude Approvals の設定と分析閲覧**を任せられるようになった（usage credits の追加と組織の spend limit 変更はできない）。手順は ①**Organization settings > Roles** でロールを作り **Admin permissions > Claude Ship Admin** を **Can manage** に、②**Groups** でそのロールを持つグループを作ってメンバーを入れる、③**Members**（または IdP）でそのメンバーのロールを **Custom** にする — ③で **User / Admin といったビルトインロールは失われる**点に注意。

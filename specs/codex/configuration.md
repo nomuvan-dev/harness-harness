@@ -188,7 +188,28 @@ sandbox = "elevated"       # レガシーのフォールバック指定。"eleva
   > **教訓（Phase 0.5 の射程を広げる必要がある）**: 前回は同じ行に「`sandboxing/auto-review.md` 本文は逆のことを書いており changelog と真正面から食い違っている（次回要確認）」と**自分で疑義を書き添えたうえで、警告の側を本文として採用していた**。公式本文2ページが一致していて changelog 1行だけが食い違うなら、**本文を採るべきだった**。また、この誤りは Phase 0.5 の `recent` で **`OK` と判定された** — `approvals_reviewer` という識別子は本文に存在するからである。**`recent` の照合は「識別子がまだ本文にあるか」しか見ておらず、「主張の向きが反転していないか」は見ていない。** 識別子の生存確認は撤回検出の下限であって上限ではない。**自分で「要確認」と書いた行は、識別子照合が `OK` でも必ず本文を読み直すこと。**
 - **【2026-12-24 巡回で収載。0.180.0 / changelog 先行】長時間 MCP タスクの追跡と進捗表示**: Codex が**タスクを返す MCP ツール呼び出し**（long-running task）を完了まで追跡し、**TUI と `codex exec` の双方でライブ進捗を表示**するようになった（#68372, #68972）。app-server クライアントが進捗更新を受け取る方法も changelog 上はドキュメント化されたとされるが、**`app-server.md` 本文は今回バイト単位で変化していない**（サイト未反映）。**Claude Code の MCP events（サーバー発のイベント購読、v2.1.345+ public beta）とは別の機構**で、こちらは「自分が呼んだツールの進捗」であってサーバー発の購読チャネルではない。`mapping/` の対応表はこの区別を保つこと
 - **【2026-12-24 巡回で収載。0.180.0】Linux サンドボックスのシンボリックリンク / バインドマウント越え修正**: Linux サンドボックスの権限適用が**シンボリックリンクとバインドマウントを跨いでも効く**ように修正され、**並行するサンドボックス実行が使用中のマウントポイントを削除する問題**も修正された（#68890, #68907）。0.179.0 で macOS 側（#68036）に入った同種の穴塞ぎが Linux にも及んだ形で、**`allowRead` 制限をシンボリックリンクで迂回できた構成は 0.180.0 未満では塞がっていない**
-- **【2026-12-24 巡回で収載。0.180.0】managed settings の host feature policy**: **ホスト権限が機能のリリース段階（release stage）から分離**され、**managed settings と機能リストで host feature policy が強制される**ようになった（#68404, #68422, #68431, #68436）。**設定レイヤーのマージ前にポリシーが適用される**ため、`--enable` / `--disable` やプロファイルで実験的機能を有効化するハーネスは、**管理下の組織では設定の重ね合わせ以前に弾かれうる**。キー名は changelog に記載なし＝次回確認 → **2026-12-26 巡回でも本文にキー名は未収載**（`config-file/config-reference.md` に `feature_policy` / `host_feature` / `release_stage` のいずれを含むキーも存在せず、あるのは `features.*` の個別トグル群のみ。`enterprise/managed-configuration.md` 側は未突合＝次回はそちらを当たること）
+- **【2026-12-24 巡回で収載。0.180.0】managed settings の host feature policy**: **ホスト権限が機能のリリース段階（release stage）から分離**され、**managed settings と機能リストで host feature policy が強制される**ようになった（#68404, #68422, #68431, #68436）。**設定レイヤーのマージ前にポリシーが適用される**ため、`--enable` / `--disable` やプロファイルで実験的機能を有効化するハーネスは、**管理下の組織では設定の重ね合わせ以前に弾かれうる**。キー名は changelog に記載なし＝次回確認 → **2026-12-26 巡回でも本文にキー名は未収載**（`config-file/config-reference.md` に `feature_policy` / `host_feature` / `release_stage` のいずれを含むキーも存在せず、あるのは `features.*` の個別トグル群のみ。`enterprise/managed-configuration.md` 側は未突合＝次回はそちらを当たること）→ **2026-12-30 巡回で決着（3回据え置きの終了）。機構は `config.toml` のキーではなく `requirements.toml` の `[features]` テーブルだった**: 一次は `enterprise/managed-configuration.md` の **Pin feature flags** 節で、Global の `requirements.toml`（または対応するローカル requirements ソース）に次のように書く。
+
+  ```toml
+  [features]
+  hooks = true
+  unified_exec = false
+  # サーフェス別の無効化
+  browser_use = false
+  browser_use_full_cdp_access = false
+  browser_use_external = false
+  in_app_browser = false
+  in_app_updates = false
+  computer_use = false
+  ```
+
+  - **ランタイム機能のキーは `config.toml` の `[features]` テーブルの正準キーをそのまま使う**
+  - **【ハーネス設計に直結】ローカルランタイムは認識済みの機能をこのピンに合わせて正規化し、`config.toml` やプロファイルファイルへの矛盾する書き込みを拒否する**（＝ changelog の「設定レイヤーのマージ前にポリシーが適用される」の実体。`--enable` / `--disable` やプロファイルでの実験的機能の有効化は、管理下では**書き込み自体が拒否される**）
+  - **`unified_exec = false` を managed で与えてもコマンド実行自体は残るが、再開可能プロセスと `write_stdin` ツールが無効になる**。**この機能はユーザー設定で無効化し直せない**
+  - GUI 側（**Global > Requirements > Desktop feature availability**）で設定できるのは **In-app browser / Browser use / External browser use / Computer use** の **Force off** と、**Full CDP access** の **Block user opt-in** のみ。それ以外の機能フラグは **Edit as TOML** から書く
+  - **機能を「許可」しても、製品・プラットフォーム・ロールアウト上の可用性までは上書きしない**
+
+  > **なぜ3回も据え置かれたか（手順上の反省）**: 2026-12-26 の探索は **`config-file/config-reference.md` に `feature_policy` / `host_feature` / `release_stage` を `grep` して 0 件**だったことを根拠に「本文未収載」と記録した。**綴りもページの役割も間違っていなかったが、機構が別のファイル形式（`requirements.toml`）に属していた**ため、`config.toml` のキー表を何度引いても当たらなかった。**2026-12-26 の「0 件のときはそのページが本当にその種類の情報を持つかを疑う」の3例目で、今回は「設定ファイルそのものが別物」という形だった。** しかも**当時の自分が「次回は `enterprise/managed-configuration.md` を当たれ」と正しく書き残していた**。**当初この据え置きを「`excluded` の `learn.chatgpt.com/docs/enterprise/*` に吸収されて巡回対象外だったせい」と書いたが、これは誤りで、2026-12-30 巡回中に自分で撤回した**——同ページは **2026-12-22 から `url-metadata.json` に追跡済み**で（`status: unchanged` / `reconciled: false`）、**`targets` は毎回これを Phase 2 対象として挙げていた**。つまり**機構は正しく指差していたのに、未突合の在庫（60 件）を消化しなかっただけ**である。**「仕組みが悪かった」という筋書きの方が、「挙がっていたのに読まなかった」より先に思い浮かんだ**点が、この回で最も警戒すべき傾向だった。（誤りに気づけたのは、この回に追加した `promises` 検査の出力が「宛先が巡回対象外 1 件」と**少なすぎた**ため、2026-12-21 の「比率が振り切れたら自分の判定コードを読む」に従って追跡状況を直接確かめたから。**検算の習慣が、自分に都合のよい診断を否定した**）→ **2026-12-20 の「未突合は誤りを抱えている可能性が高いページの在庫」が、これで4回連続で成立した**
 - **MCP 対話型認証の標準化（0.144.0）**: MCP ツールが実験的オプトインなしに対話的な認証を要求可能
 - **認証情報の暗号化ローカル保存（0.140.0）**: CLI / MCP OAuth 認証情報の暗号化保存、managed Amazon Bedrock APIキー認証
 - **Ultra reasoning 選択時の警告（0.144.0）**: multi-agent 並列度が高い場合に使用量急増を警告
@@ -730,6 +751,12 @@ codex --yolo "タスク"                     # 承認・サンドボックス完
 > ```
 >
 > つまり **`untrusted` は「選べる承認ポリシー」から「プロジェクトの信頼レベル」へ移った**。`allowed_approval_policies` に `untrusted` を含める用法（§3 参照）もこの新しい意味で読むこと。
+>
+> **【2026-12-30 巡回で追補。移行先2には但し書きが3つあり、前回はそのどれも書いていなかった】**: 前回は `sandboxing.md` の廃止警告だけを読んで移行先を2通り書いたが、**一次情報 `agent-approvals-security.md` の移行節を最後まで読むと、移行先2は3つの条件に縛られている**。
+>
+> 1. **`approval_policy = "on-request"` を明示すると、プロジェクト由来のポリシーを上書きする**（Explicitly setting `on-request` overrides the project-derived policy）。**移行先2は「`approval_policy` を書かないこと」自体が条件**であって、`on-request` と併記した時点で `trust_level` は効かない。**前回この表の「信頼済みタスクの自動化」行に `on-request` ＋ `trust_level = "untrusted"` と書いたのは、互いに打ち消し合う組み合わせだった**（2026-12-30 巡回で訂正済み）
+> 2. **managed `allowed_approval_policies` に `untrusted` が含まれていなければ、この経路は許可されない**（managed `allowed_approval_policies` must include `untrusted` to permit it）。**管理下の組織では移行先2が使えないことがある**ため、ハーネス側は移行先1にフォールバックできる形で書くこと
+> 3. **移行先2はプロジェクトローカル設定を無効化する**（This also disables project-local configuration）。**プロジェクトに `.codex/config.toml` を配るハーネス（本リポジトリ自身を含む）は、この経路と両立しない。** 承認が外れるのは execution-policy ルール（`.rules`）が許すコマンドのみ
 >
 > **本巡回での反省**: この事実は specs/codex/configuration.md の `allowed_approval_policies` 行に「（`approval_policy` で直接選ぶことはできない）」として**すでに書かれていた**のに、**`untrusted` を推奨する記述が specs/mapping の計5ファイル8箇所にそのまま残っていた**。2026-12-22 巡回の反省「訂正は1ファイルで閉じない」が、**今回は「訂正ではなく、別の行に書いた新事実を既存の推奨に反映しなかった」という形で再発した**。
 
