@@ -85,7 +85,7 @@ echo "プロファイル '$1' を有効化しました"
 |:--|:--|:--|
 | `approval_policy = "on-request"` | `permissions.defaultMode` + `permissions.ask` | デフォルトの確認付き実行 |
 | `approval_policy = "never"` | `bypassPermissions` モード | 両方とも非推奨 |
-| ~~`approval_policy = "untrusted"`~~ → `[projects."<path>"] trust_level = "untrusted"` | `permissions.allow`（安全なもののみ） + `permissions.deny`（危険なもの） | Claude の方が細粒度で制御可能。**2026-12-28 巡回で訂正: `approval_policy = "untrusted"` は廃止**。`~/.codex/config.toml` の `[projects."<path>"] trust_level = "untrusted"` へ移行（`approval_policy` は明示しない）。詳細は specs/codex/configuration.md §5.2 |
+| ~~`approval_policy = "untrusted"`~~ → `[projects."<path>"] trust_level = "untrusted"` | `permissions.allow`（安全なもののみ） + `permissions.deny`（危険なもの） | Claude の方が細粒度で制御可能。**2026-12-28 巡回で訂正: `approval_policy = "untrusted"` は廃止**。`~/.codex/config.toml` の `[projects."<path>"] trust_level = "untrusted"` へ移行（`approval_policy` は明示しない）。**2026-12-30 巡回で追補: この移行先には但し書き3点がある**（①`approval_policy` を明示すると `trust_level` が効かない ②managed `allowed_approval_policies` に `untrusted` が要る ③プロジェクトローカル設定が無効化される）。詳細は specs/codex/configuration.md §5.2 |
 | `--full-auto`（0.147.0 で削除） | **対応なし** | Codex 側は `--sandbox workspace-write` へ移行。Claude 代替: `permissions.allow` で必要なツールを個別許可 |
 | `--approve-for-me`（0.147.0+） | `permissions.allow` + auto mode | 自動レビュー済み承認。Claude では allowlist と auto モードで近似 |
 | `--yolo` | `bypassPermissions` | 両方とも全バイパス（非推奨） |
@@ -95,7 +95,7 @@ echo "プロファイル '$1' を有効化しました"
 
 | Codex CLI | Claude Code 設定 |
 |:--|:--|
-| ~~`approval_policy = "untrusted"`~~ → `[projects."<path>"] trust_level = "untrusted"` | `"permissions.allow": ["Read", "Grep", "Glob"]` で安全なツールのみ許可。**2026-12-28 巡回で訂正: `approval_policy = "untrusted"` は廃止**。`~/.codex/config.toml` の `[projects."<path>"] trust_level = "untrusted"` へ移行（`approval_policy` は明示しない）。詳細は specs/codex/configuration.md §5.2 |
+| ~~`approval_policy = "untrusted"`~~ → `[projects."<path>"] trust_level = "untrusted"` | `"permissions.allow": ["Read", "Grep", "Glob"]` で安全なツールのみ許可。**2026-12-28 巡回で訂正: `approval_policy = "untrusted"` は廃止**。`~/.codex/config.toml` の `[projects."<path>"] trust_level = "untrusted"` へ移行（`approval_policy` は明示しない）。**2026-12-30 巡回で追補: この移行先には但し書き3点がある**（①`approval_policy` を明示すると `trust_level` が効かない ②managed `allowed_approval_policies` に `untrusted` が要る ③プロジェクトローカル設定が無効化される）。詳細は specs/codex/configuration.md §5.2 |
 | `approval_policy = "on-request"` | デフォルト動作。必要に応じて `"permissions.allow": ["Bash(npm test)"]` で個別許可 |
 | `approval_policy = "never"` | `"permissions.allow": ["Bash(*)", "Edit(*)", "Write(*)"]` で全許可（非推奨） |
 

@@ -1,5 +1,73 @@
 # harness-harness 更新履歴
 
+## 2026-12-30 — 巡回: 前回「スクリプトに置く」と記録したノイズフィルタが書かれていなかった／据え置き3件を PR 本体で決着／「機構の不備」という診断が怠慢の言い訳になりかけた
+
+### 回の規模
+
+追跡 239 URL のうちハッシュが動いたのは **42 件**。うち **19 件は HTML / API のノイズ源**、**3 件は画像 CDN のビルドハッシュのみ**で、実質的な変更のある `.md` は **20 件**。
+
+- **Claude Code**: 新リリースなし（v2.1.358 のまま）。ただし **`.md` の実変更 20 件は changelog に一切現れない**
+- **Codex**: 安定版 0.180.0 のまま。プレリリースも `alpha.34` で進捗なし。**`.md` 実変更は5回連続でゼロ**
+
+未突合は **60 → 56**（正味 −4）、新規追加は**ゼロ**（規則10を満たす）。Phase 3.5 は `last_patrol: 2026-12-27` が7日以内のためスキップ。
+
+### Phase 0: 前回導入した仕組みの検算 — PASS、ただし**前回の約束そのものが未実装だった**
+
+`selftest` の6機構はすべて PASS。**しかし 2026-12-29 が「アンカーフラグメント差の落とし方を**スクリプトに置く**」と記録したフィルタは、一度も書かれていなかった**（`patrol-triage.py` 内の「正規化」は `excluded` のパターン正規化で別物）。**「記録した時点で解決したことにした」の通算6例目で、しかもその骨格を自分で書いた回の直後に、同じ形で再発した。**
+
+今回 `noise` として実装。走らせると **42 件中ノイズ 0 件**と出て、規則どおり自分のコードを疑ったが、**今回はコードが正しく、この回のノイズが別の形だった**——**①画像 CDN のビルドハッシュ、②「Requires Claude Code v2.1.xxx or later」の全サイト的削除、③プラグイン導入手順の `plugins/troubleshooting.md` への集約**。①を正規化に足して **3 件がノイズのみ**に落ちた。**知見: ノイズの形は回ごとに変わるので、前回の形に合わせた正規化は今回の形を1件も落とさない。**
+
+②については、**削除行が多く見えても specs からは消さない**と決めた（公式が古い下限を畳んだだけで、ピン留め運用には依然必要）。③は 2026-12-25 の「削除を見たら一次定義ページまで読む」で裏を取り、**`/reload-plugins --force` が5ページに健在**＝集約と判明（同手順の4回目の成功）。
+
+### Phase 0.5: 前回収載 15 行の再読 — `GONE` 0 件 / `KEY?` 2 件
+
+### この回の最大の反省 — 「機構の不備」という診断が、怠慢の言い訳として機能しかけた
+
+3回据え置かれた `enterprise/managed-configuration.md` について、**当初「`excluded` の `enterprise/*` に吸収されて巡回対象外だった」と診断し、specs にそう書いた。これは誤りだった。** 同ページは **2026-12-22 から追跡済み**（`status: unchanged` / `reconciled: false`）で、**`targets` は毎回これを Phase 2 対象として挙げていた**。実際には**未突合の在庫を消化しなかっただけ**である。
+
+**「仕組みが悪かった」という筋書きが、「挙がっていたのに読まなかった」より先に思い浮かんだ**——このスキルは機構の不備を疑う習慣を9回かけて育ててきたが、**その習慣それ自体が言い訳として機能しうる**ことが分かった。気づけたのは、この回に追加した `promises` 検査の出力が「宛先が巡回対象外 1 件」と**少なすぎた**ため、2026-12-21 の「比率が振り切れたら自分の判定コードを読む」に従って追跡状況を直接確かめたから。**検算の習慣が、自分に都合のよい診断を否定した。**
+
+新機構 **`promises`**: specs / mapping / docs から「次回」「未突合」「当たること」等と同じ行に書かれたページ名を抜き、追跡されていない宛先を `EXCLUDED` / `UNTRACKED` / `NOT-IN-INDEX` に分けて出す（回帰ケースを実際の失敗で固定）。
+
+### Phase 2: 検出した変更と訂正
+
+**Claude Code 側（公式の変更）**
+
+1. **【セキュリティ直結】Claude Approvals の `reuse: false` は「push のたびに承認を取り直す」ことを保証しない** — `approvals-policy.md` に **What can still count after a push** 節が新設。`reuse` を省略しても `false` にしても、**どのルールにも一致しないファイルだけの push**や、**diff が承認時点のバージョンに戻った**場合は過去の承認・分類器回答が数えられる。あわせて **`reuse: <condition>` の射程が `advisory` に列挙した分類器まで広がり**（判定に使わないつもりのキーなので直感に反する）、解除書式が **`reuse: unset`** と明記
+2. **【データ保持方針に直結・射程の縮小】`desktopSessionCleanupPeriodDays` の対象は Claude Desktop の「Code タブ」のみで Cowork は対象外** — **閉じたローカル Cowork セッションのトランスクリプトはどれだけ古くても Claude Code が削除しない**。本 specs の旧記述「Desktop / Cowork」は誤りだったので訂正
+3. **【Mac/Windows 両対応に直結】公式のステータスラインのキャッシュ例が `/tmp` 直書きから `tempfile.gettempdir()` / `os.tmpdir()` に差し替えられた** — ネイティブ Windows に `/tmp` は無い
+4. **チャンネル連携に必須ステップが増えた** — `--channels` で再起動した後に **`/mcp reconnect plugin:telegram:telegram`** 等が必要（含めないとボットが無反応）
+
+**Codex 側（据え置きの決着。いずれも PR 本体の本文で判明）**
+
+5. **【5回据え置き】`--web-search <MODE>` は `--search` の別名ではなく4値指定の新フラグ** — `disabled` / `cached` / `indexed` / `live`。full access は `cached` を `live` に格上げしうる。プロンプトなし `fork` と cloud / remote / review では拒否
+6. **【5回据え置き】メモリ読み取り制御は `--read-memories` / `--no-read-memories`** — 生成側は変えない。**managed ポリシーが読み取りを要求していれば `--no-read-memories` は拒否**
+7. **【3回据え置き】host feature policy の実体は `requirements.toml` の `[features]` テーブル** — ローカルランタイムは**ピンに合わせて正規化し、`config.toml` やプロファイルへの矛盾する書き込みを拒否**。`unified_exec = false` は再開可能プロセスと `write_stdin` を無効化し**ユーザー設定で戻せない**
+
+**自リポジトリの訂正**
+
+8. **前回の `untrusted` 廃止対応が不完全だった** — 移行先2の但し書き3点を見落としていた。①**`approval_policy = "on-request"` を明示すると `trust_level` が効かない**（＝前回 `specs/codex/best-practices.md` の表と `mapping/shared-concepts.md` に書いた「`on-request` ＋ `trust_level = "untrusted"`」は**互いに打ち消し合う組み合わせ**だった）、②**managed `allowed_approval_policies` に `untrusted` が要る**、③**プロジェクトローカル設定が無効化される**（プロジェクトに `.codex/config.toml` を配るハーネスとは両立しない）。**前回は `sandboxing.md` の廃止警告だけを読み、一次の移行節を最後まで読んでいなかった**
+9. **上記3の指摘を自リポジトリに当てたところ、自分のスキル3本（research-kb / diagnose-harness / init-project）が Codex への指示に `/tmp/` を直書きしていた**ため修正（ネイティブ Windows で失敗する）
+
+### 手順上の最大の発見 — 一次情報は三層ある
+
+5と6は **changelog 要約 → リリース本体の PR 一覧（2026-12-25 に学習）→ PR 本体の本文（今回）** の三層のうち、**過去5回がそれぞれ「前の回が名指しした層」だけを見て打ち切っていた**。とくに前回は「正準なオプション表に本当に無い」ことを確定させており、**その達成感がその先を探す動機を消した**。**ドキュメント本文に無いことの確定は、調査の終点ではなく実装側の一次情報へ移る合図である。** changelog が PR 番号を書いているなら `gh api repos/<owner>/<repo>/pulls/<番号>` を引くこと（安定版リリースを待つ理由はない。今回も答えは 0.180.0 の PR にあった）。
+
+### 更新したファイル
+
+- `scripts/patrol-triage.py` — `noise`（整形ノイズ分類）と `promises`（宿題の宛先検査）を追加。`selftest` の検算機構は6→8
+- `specs/claude/configuration.md` — `desktopSessionCleanupPeriodDays` の射程訂正、`statusLine` の一時ディレクトリ、`channelsEnabled` の reconnect 必須ステップ
+- `specs/claude/skills-and-commands.md` — Approvals の `reuse` 意味変更3点と構文規則2点
+- `specs/codex/commands.md` — `--web-search` / `--read-memories` を決着、一次情報三層の手順
+- `specs/codex/configuration.md` — `requirements.toml` の `[features]` ピン、`untrusted` 移行の但し書き3点、据え置きの原因分析
+- `specs/codex/best-practices.md` — 推奨表の打ち消し合う組み合わせを訂正、但し書き3点
+- `mapping/shared-concepts.md`, `mapping/codex-to-claude.md` — 同上の波及
+- `specs/claude/changelog.md`, `specs/codex/changelog.md` — この回の記録
+- `.claude/skills/patrol-docs/SKILL.md` — ノイズの形は回ごとに変わる／一次情報三層／`promises`／「機構の不備」診断の危うさ
+- `.claude/skills/{research-kb,diagnose-harness,init-project}/SKILL.md` — `/tmp` 直書きを OS 非依存に
+
+---
+
 ## 2026-12-29 — 巡回: 公式サイト全体のアンカー正規化で「93 件変化」が水増しされた回／`claims` が裸の「なし」セルを一度も見ていなかった
 
 ### 回の規模

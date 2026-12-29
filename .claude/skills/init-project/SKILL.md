@@ -111,8 +111,11 @@ Phase 0で得たプロジェクトの目的・業務ドメイン・技術スタ�
 ```bash
 codex exec --full-auto "プロジェクト目的: {purpose}、業務ドメイン: {domain}、技術スタック: {stack}。
 このプロジェクトの骨格計画に必要な情報を調査して。
-競合分析、技術推奨、法規制要件を /tmp/codex-research/{project-name}/ に出力して。"
+競合分析、技術推奨、法規制要件を \"$OUTDIR\" に出力して。"
 ```
+（`OUTDIR` は呼び出し側で `OUTDIR="${TMPDIR:-${TEMP:-/tmp}}/codex-research/{project-name}"` のように解決する）
+
+> **一時ディレクトリは OS から取得すること（2026-12-30 巡回で修正。ネイティブ Windows には `/tmp` が無い）**: 上の例の出力先はシェル側で `TMPDIR`（POSIX）/ `TEMP`（Windows）を解決してから渡す。Mac/Windows 両対応が本リポジトリの前提である以上、スキルのサンプルにパスを直書きしないこと。
 Codex結果も統合する。**Codex結果なしにPhase 1に進まない**（Codex exec失敗時のみClaude単独続行）。
 
 ### Phase 1: GitHubリポジトリ作成
