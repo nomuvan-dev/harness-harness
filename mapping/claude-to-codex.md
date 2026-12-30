@@ -18,7 +18,7 @@
 | `settings.json` | `config.toml` | JSON → TOML 形式変換が必要 |
 | `~/.claude/settings.json` | `~/.codex/config.toml` | ユーザーレベル設定 |
 | `.claude/settings.json` | `.codex/config.toml` | プロジェクトレベル設定 |
-| `.claude/settings.local.json` | **対応なし** | 代替: `.codex/config.toml` をプロファイルで分離し `.gitignore` に追加 |
+| `.claude/settings.local.json` | **対応なし** | **2026-12-31 巡回で訂正**（従来「`.codex/config.toml` をプロファイルで分離し `.gitignore` に追加」としていたが、**この手は成立しない**）。**`profiles` はプロジェクトローカル `.codex/config.toml` の無視キー**なので、プロジェクト側にプロファイルは定義できない。代替は **①`.codex/config.toml` 自体を `.gitignore` して各自に置かせる**、または **②個人差分はユーザーレベル `~/.codex/<name>.config.toml`（`--profile` で選択）に寄せる**。ただし**プロジェクト設定のほうが優先順位が高い**ため、②で上書きできるのはプロジェクト設定が書いていないキーに限られる |
 | `~/.claude.json` | `~/.codex/config.toml` | Codex は全設定を `config.toml` に集約 |
 | `.mcp.json` | `.codex/config.toml` の `[mcp_servers]` | MCP設定はメイン設定ファイルに統合 |
 
