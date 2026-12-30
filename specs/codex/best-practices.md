@@ -98,6 +98,10 @@ codex --ask-for-approval never "現在読み込まれている指示ファイル
 > 2. **managed `allowed_approval_policies` に `untrusted` が含まれていなければ、この経路は許可されない**（managed `allowed_approval_policies` must include `untrusted` to permit it）。**管理下の組織では移行先2が使えないことがある**ため、ハーネス側は移行先1にフォールバックできる形で書くこと
 > 3. **移行先2はプロジェクトローカル設定を無効化する**（This also disables project-local configuration）。**プロジェクトに `.codex/config.toml` を配るハーネス（本リポジトリ自身を含む）は、この経路と両立しない。** 承認が外れるのは execution-policy ルール（`.rules`）が許すコマンドのみ
 >
+>    > **【2026-12-31 巡回で射程を特定。「設定」だけの話ではなかった】** `config-file/config-basic.md` と `config-advanced.md` が揃って明記している: **プロジェクトを untrusted にすると、Codex はプロジェクトスコープの `.codex/` レイヤ全体を無視する——`.codex/config.toml` だけでなく、プロジェクトローカルの hooks と rules も含めて**。**ユーザー／システム層は別扱いで引き続き読まれる**（ユーザー／グローバルの hooks と rules も有効のまま）。
+>    >
+>    > **ハーネス設計への含意は重い**: `.codex/hooks` や `.codex/rules` を**安全の担保として同梱するハーネスは、プロジェクトが untrusted になった瞬間に丸ごと無効になる**。前回「プロジェクトローカル設定が無効化される」と書いたときは `config.toml` のことだと読んでいたが、**実際には同梱した安全機構そのものが落ちる**。untrusted 運用を想定するなら、**安全機構はユーザー層（`~/.codex/rules/`・`~/.codex/hooks.json`）かシステム層に置く**必要がある
+>
 > **本巡回での反省**: この事実は specs/codex/configuration.md の `allowed_approval_policies` 行に「（`approval_policy` で直接選ぶことはできない）」として**すでに書かれていた**のに、**`untrusted` を推奨する記述が specs/mapping の計5ファイル8箇所にそのまま残っていた**。2026-12-22 巡回の反省「訂正は1ファイルで閉じない」が、**今回は「訂正ではなく、別の行に書いた新事実を既存の推奨に反映しなかった」という形で再発した**。
 
 ### 2.2 段階的な緩和アプローチ
@@ -107,23 +111,28 @@ codex --ask-for-approval never "現在読み込まれている指示ファイル
 3. 信頼できるタスクパターンが確立されたら、**`approval_policy` を明示せず `[projects."<path>"] trust_level = "untrusted"`** を検討（**2026-12-28 巡回で訂正: `approval_policy = "untrusted"` は廃止**）。**2026-12-30 巡回で追補: この経路はプロジェクトローカル設定を無効化し、managed `allowed_approval_policies` に `untrusted` が要る。プロジェクトに `.codex/config.toml` を配るハーネスでは採れない**（上記警告の但し書き3点を参照）
 4. `never` は CI/CD またはサンドボックス環境でのみ使用
 
-### 2.3 プロファイルによる使い分け
+### 2.3 プロファイルによる使い分け（**2026-12-31 巡回で全面訂正。記法が 0.134.0 で廃止されていた**）
+
+**プロファイル1つにつきファイル1つ**。`[profiles.<name>]` テーブルはもう読まれない（specs/codex/configuration.md §3.1）。
 
 ```toml
-# ~/.codex/config.toml
-
-[profiles.safe]
+# ~/.codex/safe.config.toml   ← `codex --profile safe` で読まれる
 approval_policy = "on-request"
 sandbox_mode = "read-only"
+```
 
-[profiles.dev]
-approval_policy = "on-request"
-sandbox_mode = "workspace-write"
-
-[profiles.ci]
+```toml
+# ~/.codex/ci.config.toml     ← `codex --profile ci`
 approval_policy = "never"
 sandbox_mode = "workspace-write"
 ```
+
+> **【ハーネス設計上の2つの制約。どちらも 2026-12-31 巡回で判明】**
+>
+> 1. **プロファイルはリポジトリに同梱できない。** `profiles` はプロジェクトローカル `.codex/config.toml` の無視キーに含まれるため、**プロファイル定義はユーザーの `~/.codex/` にしか置けない**。ハーネスが配れるのは「こういうファイルを作ってください」という手順だけである
+> 2. **プロファイルはプロジェクト設定に負ける。** 優先順位は**プロジェクト設定 > プロファイルファイル**なので、`.codex/config.toml` が `sandbox_mode` を定めていると、**`--profile safe` を渡してもそのキーは上書きされない**
+>
+> **したがって「安全側のプロファイルを渡して読み取り専用にする」という運用は、プロジェクト設定が同じキーを握っている限り成立しない。** リポジトリ側で権限を固定したいなら**権限プロファイル（configuration.md §5.3）か `.rules`（§5.5）**を使うこと。**本リポジトリ自身がこの誤解で4つの死んだプロファイルを抱えており、`--profile safe` / `--profile review` が read-only にならないまま運用されていた。**
 
 ```bash
 codex -p safe "このコードベースを分析して"

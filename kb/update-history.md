@@ -1,5 +1,66 @@
 # harness-harness 更新履歴
 
+## 2026-12-31 — 巡回: 自リポジトリの `--profile safe` が read-only になっていなかった／specs が同一ファイルの隣接2節で自己矛盾／`noise` が HTML churn を知らなかった
+
+### 回の規模
+
+追跡 239 URL のうちハッシュが動いたのは **19 件**。**その 19 件すべてが HTML / API ホストの churn** で、**`.md` の実変更は 0 件**（`llms.txt` も同一、索引 449 件に増減なし）。
+
+- **Claude Code**: 新リリースなし（v2.1.358 のまま）。**`.md` 実変更ゼロ**
+- **Codex**: 安定版 0.180.0 のまま。プレリリースも `alpha.34` で進捗なし。`api.github.com/.../releases` もタグ一覧が前回と完全一致。**`.md` 実変更は6回連続でゼロ**
+
+未突合は **56 → 51**（正味 −5）、新規追加は**ゼロ**（規則10を満たす）。Phase 3.5 は `last_patrol: 2026-12-27` が7日以内のためスキップ。
+
+**したがって今回の成果はすべて未突合在庫の消化と自リポジトリの訂正**であり、**2026-12-20 の「未突合は誤りを抱えている可能性が高いページの在庫」はこれで5回連続して成立した**。
+
+### Phase 0: 検算 — PASS（8機構すべて）
+
+### Phase 0.5: 前回収載 20 行の再読 — `GONE` 0 件 / `KEY?` 0 件
+
+### この回の最大の反省 — 「値を直したが、その値を書く場所ごと死んでいた」
+
+2026-12-28 に `[profiles.review]` の `approval_policy = "untrusted"` という**値**を廃止対応として直し、2026-12-30 にその但し書き3点を追補した。**どちらの回も、そのテーブル自体が 0.134.0 以降一度も読まれていないことには気づかなかった。**
+
+**実害**: 本リポジトリの `.codex/config.toml` は `[profiles.safe]` / `[profiles.author]` / `[profiles.review]` / `[profiles.ci]` の4テーブルを持っていたが、**`codex --profile safe` / `--profile review` は read-only にならず、ベース設定の `sandbox_mode = "workspace-write"` のまま動いていた**。**「読み取り専用のつもりのプロファイルが書き込み可能で動く」という、沈黙する権限昇格**である。
+
+**しかも `specs/codex/configuration.md` は §3.3 に「legacy `[profiles]` テーブル（v1）は 0.134.0 で plumbing が撤去され、設定すると拒否される」と正しく書いていた。その 10 行手前の §3.1「定義方法」が、旧記法を現役の書き方として提示し続けていた。** 2026-12-28 の「片方は但し書き、他方は推奨」が、**今回は同一ファイルの隣接する2節**で再発した。
+
+**機構の射程についての知見**: `values` は「廃止された**値**が推奨文脈に残っていないか」を見るが、**「そのキーを書く**場所**ごと無効になっていないか」は見ない**。キーの字面も値の字面も生きていて、**それを収める入れ物だけが死ぬ**という失敗モードは、既存のどの機構にも引っかからなかった。
+
+### Phase 2: 検出した訂正（すべて Codex 側 ＋ 自リポジトリ）
+
+1. **【沈黙する権限昇格】`[profiles.<name>]` は 0.134.0 以降読まれない** — 現行は**プロファイル1つにつき `~/.codex/<name>.config.toml` 1ファイル**。トップレベル `profile =` セレクタも廃止。**`~/.codex/profiles.d/` と `--profile-v2` は現行本文に1件も存在しない**（239 ページ全文に 0 件。対照実験として `profile-name.config.toml` は4ページで一致 — 2026-12-26 の「0 件のときは全本文に引き直す」に従った）
+2. **【優先順位が逆だった】プロジェクト設定 > プロファイルファイル** — 公式は「the profile file is a layer above your base user config and **below project and CLI config**」。従来 specs は逆順で、**「`--profile` を渡せばプロジェクト設定を上書きできる」という誤読を生んでいた**。あわせて**クラウド管理 `config.toml` 既定値の層が欠落**していたので7層に修正
+3. **【5行のスタブ → 22 エントリ】権限プロファイル §5.3 を一次定義ページから全面収載** — ビルトイン3種、`extends` の継承規則（`:danger-full-access` は継承不可、循環拒否、`description` は非継承）、`glob_scan_max_depth`、ドメインパターン構文と正規化、プラットフォーム別の強制（**macOS Seatbelt は強制できないとき黙って非サンドボックス実行せず拒否する**／Linux は Landlock を FS 制限ポリシーで拒否／Windows `unelevated` は非対応ポリシーを拒否）、管理側 `allowed_permission_profiles` の省略＝拒否。**最重要の2点**:
+   - **`default_permissions` を `sandbox_mode` / `[sandbox_workspace_write]` と併用してはならない**（排他な2系統。公式が両ページで明示）
+   - **`network.enabled = true` はプロキシを起動しない** — `[features] network_proxy = true` が無いと**ドメイン allowlist は一切効かず直接接続できる**。逆にプロキシ稼働下で `allow` が1件も無ければ**全ブロック**
+4. **【untrusted の射程】プロジェクトを untrusted にすると `.codex/` レイヤ全体が無視され、プロジェクトローカルの hooks と rules も読まれなくなる**（ユーザー／システム層は読まれる）。**`.codex/rules` を安全の担保として同梱するハーネスは untrusted 化で丸ごと無効になる。** 前回「プロジェクトローカル設定が無効化される」と書いたときは `config.toml` のことだと読んでいた
+5. **Auto-review が走る条件は3つ**（対話的承認ポリシー ＋ `approvals_reviewer = "auto_review"` ＋ 強制可能なサンドボックス境界）。**Full Access はその境界自体を取り除く**。**ネットワーク allowlist 済みの宛先は Auto-review を自動起動しない**ため `prefix_rule(decision = "prompt")` の明示が要る（追加後は再起動が必要）
+6. **`personality = "friendly"` / `"pragmatic"` の非推奨が repo 4箇所に残っていた** — specs には正しく書いてあったが、**注記が値だけをバッククォートで並べた形だったため `values` 機構から見えず**、`docs/codex-plan.md` の推奨と自身の `.codex/config.toml` の実設定が生き残った。**注記を `key = "value"` の組の形に書き直して機構の射程に入れた**（2026-12-28 に自分で定めた収載規約を、自分が守れていなかった）
+7. **プロジェクトローカル `.codex/config.toml` では 10 キーが無視され起動時警告のみ** — `openai_base_url` / `chatgpt_base_url` / `apps_mcp_product_sku` / `model_provider` / `model_providers` / `notify` / `profile` / `profiles` / `experimental_realtime_ws_base_url` / `otel`。**`profiles` が含まれるため、プロファイルは原理的にプロジェクトスコープにできない**
+8. **mapping に「ファイルパス単位の許可／拒否」行を新設** — 従来 Codex 側のファイルパス権限は `sandbox_mode` としか対応付けておらず、**Claude の `permissions.allow` / `deny` に構造が対応するのは権限プロファイルのほう**であることが書かれていなかった（`deny` が広い許可に勝つ点まで共通）
+
+### 手順面 — `noise` が HTML churn というノイズの形を知らなかった
+
+`noise` は 19 件を**全件 REAL** と報告し、同時に「ノイズ 0 件。正規化が効いていない可能性を疑え」と**自分で警告を出した**。2026-12-21 の規則に従って判定コードを読んだところ、**コードは正しく、`noise` は2回の巡回を通じて HTML / API ホストの churn を一度も知らなかった**（2026-12-30 の「ノイズの形は回ごとに変わる」の2例目）。
+
+**ただし自動でノイズ扱いにしてはならない**: `api.github.com/.../releases` には**新リリースという実変更も現れる**。そこで **`HTML?` という別バケット**に分け、「`.md` 版の本文か API の中身で判定せよ」と言わせるに留めた。回帰ケース9件を固定し、**`.md` 版は churn 扱いしない**ことも併せて固定した。あわせて「ノイズ 0 件」警告は **`.md` が動いた回にだけ出す**よう条件を絞った（churn だけの回には分母がなく、警告が狼少年になる）。
+
+### 更新したファイル
+
+- `specs/codex/configuration.md` — §1.2 優先順位の訂正＋プロジェクトローカル無視キー10件、§3.1 プロファイル記法の全面訂正、§3.3 `profiles.d` の非実在、**§5.3 権限プロファイルを5行→22エントリ全文**、Auto-review の3条件、untrusted の射程、`personality` 注記の書式修正
+- `specs/codex/best-practices.md` — §2.3 プロファイル例の全面訂正、untrusted の射程
+- `specs/codex/commands.md` — untrusted の射程
+- `mapping/shared-concepts.md` — ファイルパス権限行を新設、排他な2系統の変換指針、ネットワークの非対称、untrusted の射程
+- `mapping/claude-to-codex.md`, `mapping/codex-to-claude.md` — プロファイル行の訂正、`personality` の非推奨
+- `docs/codex-plan.md` — `profiles.*` と `personality` の訂正
+- `.codex/config.toml` — **死んだ `[profiles.*]` 4テーブルを削除**し、制約を注記。`personality` を削除
+- `.claude/skills/switch-harness/SKILL.md` — **「Codex 側はプロファイルを推奨」を撤回**（プロジェクトに同梱できず、プロジェクト設定に負けるため、目的別ハーネスの切替手段にならない）
+- `scripts/patrol-triage.py` — `noise` に `HTML?` バケットを追加（回帰ケース9件。合計16件）
+- `specs/claude/changelog.md`, `specs/codex/changelog.md` — この回の記録
+
+---
+
 ## 2026-12-30 — 巡回: 前回「スクリプトに置く」と記録したノイズフィルタが書かれていなかった／据え置き3件を PR 本体で決着／「機構の不備」という診断が怠慢の言い訳になりかけた
 
 ### 回の規模

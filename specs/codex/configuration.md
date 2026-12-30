@@ -26,12 +26,21 @@ Codex CLI の設定は TOML 形式で管理される。複数レベルの設定�
 
 ### 1.2 設定の優先順位（高い順）
 
+> **【2026-12-31 巡回で訂正。従来の記述は順序が逆転し、1層が欠落していた】** 従来この specs は「2. プロファイル値 → 3. プロジェクト設定」と書いていたが、**公式は逆で、プロジェクト設定がプロファイルファイルより強い**。`config-file/config-advanced.md` の Profiles 節が「**the profile file is a layer above your base user config and below project and CLI config**」と明記し、`config-basic.md` の優先順位リストも同じ順である。**`--profile` を渡せばプロジェクト設定を上書きできる、という読みは誤り**（`.codex/config.toml` を配るハーネスでは、プロファイルで安全側に寄せようとしても**プロジェクト設定に負ける**）。あわせて**クラウド管理 `config.toml` 既定値の層が丸ごと抜けていた**。
+
 1. CLI フラグ / `--config` (`-c`) による上書き
-2. プロファイル値（`--profile <name>`）
-3. プロジェクト設定（CWD に最も近いファイルが優先）
+2. **プロジェクト設定 `.codex/config.toml`**（プロジェクトルートから CWD に向かって辿り、**CWD に最も近いファイルが優先**。**信頼済みプロジェクトのみ**）
+3. **プロファイルファイル**（`--profile <name>` で選択。実体は **`~/.codex/<name>.config.toml`**。§3.1 参照）
 4. ユーザー設定（`~/.codex/config.toml`）
-5. システム設定（`/etc/codex/config.toml`）
-6. ビルトインデフォルト
+5. **クラウド管理 `config.toml` 既定値**（サインイン中のワークスペースに配信された場合。**2026-12-31 巡回で新規収載**）
+6. システム設定（`/etc/codex/config.toml`）
+7. ビルトインデフォルト
+
+> **【2026-12-31 巡回で新規収載。`.codex/config.toml` を配るハーネスに直結】プロジェクトローカル設定では無視されるキーが 10 個ある**: `openai_base_url` / `chatgpt_base_url` / `apps_mcp_product_sku` / `model_provider` / `model_providers` / `notify` / `profile` / `profiles` / `experimental_realtime_ws_base_url` / `otel`。**書いても無視され、起動時に警告が出るだけ**（資格情報のリダイレクト、プロバイダ認証の変更、プロファイル選択、マシンローカルな通知／テレメトリコマンドの実行を、プロジェクト側から奪えないようにする設計）。**プロバイダ・通知・テレメトリはユーザーレベル `~/.codex/config.toml` に置き、プロファイルは `--profile` ＋ `~/.codex/<name>.config.toml` で選ぶこと。**
+>
+> **とくに `profiles` が無視対象である点は重要**: **プロファイルはプロジェクトスコープにできない**。§3.1 の注記とあわせて読むこと。
+>
+> なお**プロジェクト設定内の相対パス**（`model_instructions_file` 等）は、**その `config.toml` を含む `.codex/` フォルダ基準**で解決される。
 
 ### 1.3 主要キー一覧
 
@@ -43,7 +52,7 @@ Codex CLI の設定は TOML 形式で管理される。複数レベルの設定�
 | `model_provider` | string | `"openai"` | モデルプロバイダー ID。組み込みプロバイダに **`amazon-bedrock-runtime`**（0.148.0+）が追加された（下記「Amazon Bedrock Runtime プロバイダ」参照） |
 | `approval_policy` | string | `"on-request"` | 承認ポリシー（後述） |
 | `sandbox_mode` | string | `"workspace-write"` | サンドボックスモード（後述） |
-| `personality` | string | `"friendly"` | 応答スタイル。**0.156.0 で非推奨の `friendly` / `pragmatic` は応答スタイルを選択しなくなったことが明文化され、TUI からの personality 選択も削除された**。ハーネスでこのキーに依存した挙動を期待しないこと |
+| `personality` | string | `"friendly"` | 応答スタイル。**`personality = "friendly"` と `personality = "pragmatic"` は 0.156.0 で非推奨**となり、応答スタイルを選択しなくなったことが明文化され、TUI からの personality 選択も削除された。**値は受理されるため起動は妨げないが、黙って無視される**（公式サンプルも "Legacy friendly and pragmatic values are accepted but no longer select a style"）。ハーネスでこのキーに依存した挙動を期待しないこと。**2026-12-31 巡回で注記を `key = "value"` の組の形に書き直した** — 従来は値だけをバッククォートで並べていたため `values` 機構から見えず、**その隙に `docs/codex-plan.md` と自身の `.codex/config.toml` に推奨が残り続けていた** |
 | `service_tier` | string | - | パフォーマンス層（`flex` / `fast`） |
 | `web_search` | string | `"cached"` | Web 検索動作（`disabled` / `cached` / **`indexed`** / `live`）。**2026-12-22 巡回で `indexed` を追加**（§1.4 の `allowed_web_search_modes` は4値を列挙しており、本行が3値のままで自リポジトリ内が矛盾していた）。**2026-12-27 巡回で各値の定義と既定の例外を収載**: `"cached"` は **OpenAI が維持する Web 結果インデックス**から返すモードで、**ライブページを取得しない**＝任意のライブコンテンツ由来のプロンプトインジェクションへの露出を減らす（ただし**Web 結果は untrusted として扱え**と公式が明記）。`"indexed"` は**検索インデックスがリクエストをゲートするときに限り**外部 Web アクセスを許す。`"live"` は無制限のライブ取得で **`--search` フラグと同義**。`"disabled"` はツール自体を外す。**【セキュリティ直結】`--yolo`（`--dangerously-bypass-approvals-and-sandbox`）など full access サンドボックス設定を使っている場合、既定は `"cached"` ではなく `"live"` になる** |
 | `model_reasoning_effort` | string | `"high"` | 推論レベル（`minimal` 〜 `xhigh`。上位に `max` / `ultra` あり。0.149.0 で SDK からも `max` / `ultra` を選択可能に） |
@@ -273,6 +282,26 @@ composer の一部アクションは `tui.keymap.global` のバインドにフ�
 | `auto_review.required_on_models` | array\<string\> | 自動レビューを必須にするモデル slug。**プロバイダ名前空間は省く**こと・空文字と前後空白は不可。複数の要件ソースのリストは合成される |
 | `approvals_reviewer` | `user` \| `auto_review` | `on-request` / granular ポリシー下で**誰が対象リクエストをレビューするか**。**CLI の既定は `user`**、**デスクトップの既定は `auto_review`**（設定やワークスペースの承認ポリシーがなければ）。**このキーはサンドボックスを変えない** |
 | `allowed_approvals_reviewers` | array\<string\> | **管理**。`approvals_reviewer` に許す値 |
+
+> **【2026-12-31 巡回で新規収載。Auto-review が実際に走る条件は3つあり、1つでも欠けると黙って素通りする】** `cyber-safety/recommended-configuration.md` が明示している。
+>
+> 1. **`approval_policy = "on-request"` のような対話的承認ポリシーを使う**
+> 2. **`approvals_reviewer = "auto_review"` を設定する**
+> 3. **強制可能なサンドボックス境界か権限プロファイル境界を保つ**
+>
+> **Auto-review は「承認を要するアクション」しか評価しない。** したがって **`approval_policy = "never"` や Full Access では、機微なアクションが承認要求なしに進みうる**。とくに **Full Access は Auto-review が依存しているサンドボックス境界そのものを取り除く**ため、「Auto-review を入れたから安全」という設計は Full Access 下では成り立たない。**サイバーセキュリティ用途では `:danger-full-access` と `--yolo` を避けること**が公式の推奨。
+>
+> **【さらに見落としやすい】ネットワーク allowlist に載っている宛先へのリクエストは、ネットワーク境界の内側に留まるため Auto-review を自動では起動しない。** allowlist 済みの宛先であっても機微なコマンドをレビューさせたいなら、`~/.codex/rules/` に**明示的なコマンドルール**を置く必要がある（§5.5）。
+>
+> ```python
+> prefix_rule(
+>     pattern = ["curl"],
+>     decision = "prompt",
+>     justification = "Review requests to the approved cybersecurity target.",
+> )
+> ```
+>
+> **ルール追加後は Codex の再起動が必要**。MCP ツール個別には `approval_mode = "prompt"` も使える。**人の判断を要するアクションは、Auto-review を通したうえでなお明示的な人間の承認が要る。**
 | `guardian_policy_config` | string | **管理**。既定の Auto-review ポリシーを置き換える Markdown。**ローカルの `[auto_review].policy` に優先する** |
 
 > **ハーネス観点（重要）**: **Codex には「承認をユーザーではなく自動レビュアーに委ねる」という層が設定キーとして存在する**。Claude Code の auto モード（サーバー側分類器）と役割が似るが、**Codex 側はポリシー本文を Markdown で差し替えられる**点が大きく違う（`auto_review.policy` / `guardian_policy_config`）。無人運用ハーネスを Codex で組む場合、`approvals_reviewer = "auto_review"` ＋ ポリシー Markdown が中心的な設計手段になる。
@@ -564,28 +593,34 @@ codex --cd subdir --ask-for-approval never "有効な指示ファイルを表示
 
 名前付きの設定セットを定義し、ワークフローに応じて切り替え可能。
 
-### 3.1 定義方法
+### 3.1 定義方法（**2026-12-31 巡回で全面訂正。従来の記法は 0.134.0 で読まれなくなっている**）
+
+> **【この specs 自身が 10 行先の §3.3 と矛盾していた】**: §3.3 には以前から「legacy `[profiles]` テーブル（v1）は 0.134.0 で plumbing が撤去され、設定すると拒否される」と**正しく書かれていた**のに、**その直前の §3.1「定義方法」は `[profiles.default]` ＋ `profile = "default"` を現役の書き方として提示し続けていた**。2026-12-28 巡回の「片方は但し書き、他方は推奨」と同じ形が、**同一ファイルの隣接する2節**で起きていた。
+
+**現行の書き方は「プロファイル1つにつき TOML ファイル1つ」**。`--profile <name>` を渡すと、Codex は `~/.codex/config.toml` を読んだうえに **`~/.codex/<name>.config.toml`** を重ねる。**プロファイルファイル内のキーはトップレベルに書く**（`[profiles.<name>]` の下にネストしない）。プロファイル名に使えるのは英数字・ハイフン・アンダースコア。
 
 ```toml
-# ~/.codex/config.toml
-
-# デフォルトプロファイルの指定（任意）
-profile = "default"
-
-[profiles.default]
-model = "o4-mini"
+# ~/.codex/deep-review.config.toml  ← ファイル名がそのままプロファイル名
+model = "gpt-6.1-sol"
+model_reasoning_effort = "medium"
 approval_policy = "on-request"
-
-[profiles.fast]
-model = "gpt-5.4"
-service_tier = "fast"
-approval_policy = "on-request"
-
-[profiles.autonomous]
-model = "gpt-5.4"
-approval_policy = "never"
-sandbox_mode = "workspace-write"
 ```
+
+```bash
+codex --profile deep-review
+codex exec --profile deep-review "review this change"
+```
+
+**0.134.0 以降で廃止されたもの**:
+
+- **`[profiles.<name>]` テーブル** — `--profile` はもう読まない。移行は「`~/.codex/<name>.config.toml` に中身を移し、`config.toml` から該当テーブルを削除する」
+- **トップレベルの `profile = "<name>"` セレクタ** — サポートされない
+
+> **【ハーネス設計上の罠。本リポジトリ自身が踏んでいた】`[profiles.*]` は書いても *エラーにならず黙って無視される*ことがある**: 本リポジトリの `.codex/config.toml` は `[profiles.safe]` / `[profiles.author]` / `[profiles.review]` / `[profiles.ci]` の4テーブルを持っていたが、**0.134.0 以降これらは一切読まれない**。結果、`codex --profile safe` / `--profile review` は**ベース設定（`sandbox_mode = "workspace-write"`）のまま動き、意図した read-only にならなかった**。**「読み取り専用のつもりのプロファイルが書き込み可能で動く」という、沈黙する権限昇格**である（2026-12-31 巡回で検出・修正）。
+>
+> **さらに `profiles` は §1.2 のプロジェクトローカル無視キーにも含まれる**ため、**プロジェクトの `.codex/config.toml` にプロファイルを定義することは、記法を新しくしても原理的にできない**。プロファイルはユーザーレベル（`~/.codex/<name>.config.toml`）の仕組みであり、**ハーネスがリポジトリに同梱して配れるものではない**。プロジェクト単位で権限を固定したいなら**権限プロファイル（§5.3）か `.rules`（§5.5）を使う**こと。
+>
+> **2026-12-28 巡回との関係**: 前回は `[profiles.review]` の `approval_policy = "untrusted"` という**値**を廃止対応として直したが、**そのテーブル自体が無視されている**ことには気づかなかった。`values` 機構は「廃止された値が推奨文脈に残っていないか」を見るが、**「そのキーを書く場所ごと無効になっていないか」は見ない**。
 
 ### 3.3 profile-v2（レイヤー化プロファイル, 0.131.0+ / 0.134.0 で `--profile` に統一）
 
@@ -593,16 +628,12 @@ sandbox_mode = "workspace-write"
 
 **0.134.0 以降**: `--profile <name>` がプライマリプロファイルセレクタとして CLI / TUI permissions / sandbox / mcp / app-server 全体で正式採用。`codex sandbox --profile`、`codex mcp --profile` も指定可能。legacy `[profiles]` テーブル（v1）は migration guidance 付きで拒否される。
 
-```
-~/.codex/profiles.d/
-├── 10-base.toml
-├── 20-fast.toml
-└── 30-autonomous.toml
-```
+> **【2026-12-31 巡回で訂正】`~/.codex/profiles.d/` と数値プレフィックスによる重ね順制御、および `--profile-v2` フラグは、現行の公式本文に1件も存在しない。** 追跡中の 239 ページ全文（`codex-manual.md` の全ページ連結版を含む）に対して `grep` したところ **`profiles.d` と `profile-v2` はいずれも 0 件**で、一方 `profile-name.config.toml` は `config-advanced.md` / `config-basic.md` / `config-reference.md` / `codex-manual.md` の**4ページで一致した**（偽の 0 を疑うための対照実験。2026-12-26 巡回の「0 件のときは同じ語をそのホストの全本文に引き直す」に従った）。
+>
+> **現行の重ね合わせは「ユーザー設定 `~/.codex/config.toml` の上にプロファイルファイル1枚」の2層だけ**で、`profiles.d/` のような多段ディレクトリ機構はない（0.131.0〜0.133.0 の移行期の形が、統合後も specs に残っていたものと見られる）。**ディレクトリに複数ファイルを置いて順に重ねる前提のハーネスは成立しない。**
 
-- 数値プレフィックスで重ね順を制御（小さい順に適用、大きい順が優先）
-- 0.131.0〜0.133.0 では `--profile-v2 <name>` フラグだったが、0.134.0 で `--profile` に統合
-- 旧来の `[profiles]` テーブル（v1）は 0.134.0 で plumbing が撤去され、設定すると拒否される
+- 0.131.0〜0.133.0 では `--profile-v2 <name>` フラグだったが、0.134.0 で `--profile` に統合（**現行本文に `--profile-v2` の記載はない**）
+- 旧来の `[profiles]` テーブル（v1）は 0.134.0 で plumbing が撤去され、設定すると拒否される（§3.1 の注記を参照。**本リポジトリ自身が4テーブル残していた**）
 - 主用途: チーム共有プロファイル（ベース）+ 個人オーバーレイ（チューニング）の階層管理
 
 ### 3.2 使用方法
@@ -758,20 +789,129 @@ codex --yolo "タスク"                     # 承認・サンドボックス完
 > 2. **managed `allowed_approval_policies` に `untrusted` が含まれていなければ、この経路は許可されない**（managed `allowed_approval_policies` must include `untrusted` to permit it）。**管理下の組織では移行先2が使えないことがある**ため、ハーネス側は移行先1にフォールバックできる形で書くこと
 > 3. **移行先2はプロジェクトローカル設定を無効化する**（This also disables project-local configuration）。**プロジェクトに `.codex/config.toml` を配るハーネス（本リポジトリ自身を含む）は、この経路と両立しない。** 承認が外れるのは execution-policy ルール（`.rules`）が許すコマンドのみ
 >
+>    > **【2026-12-31 巡回で射程を特定。「設定」だけの話ではなかった】** `config-file/config-basic.md` と `config-advanced.md` が揃って明記している: **プロジェクトを untrusted にすると、Codex はプロジェクトスコープの `.codex/` レイヤ全体を無視する——`.codex/config.toml` だけでなく、プロジェクトローカルの hooks と rules も含めて**。**ユーザー／システム層は別扱いで引き続き読まれる**（ユーザー／グローバルの hooks と rules も有効のまま）。
+>    >
+>    > **ハーネス設計への含意は重い**: `.codex/hooks` や `.codex/rules` を**安全の担保として同梱するハーネスは、プロジェクトが untrusted になった瞬間に丸ごと無効になる**。前回「プロジェクトローカル設定が無効化される」と書いたときは `config.toml` のことだと読んでいたが、**実際には同梱した安全機構そのものが落ちる**。untrusted 運用を想定するなら、**安全機構はユーザー層（`~/.codex/rules/`・`~/.codex/hooks.json`）かシステム層に置く**必要がある
+>
 > **本巡回での反省**: この事実は specs/codex/configuration.md の `allowed_approval_policies` 行に「（`approval_policy` で直接選ぶことはできない）」として**すでに書かれていた**のに、**`untrusted` を推奨する記述が specs/mapping の計5ファイル8箇所にそのまま残っていた**。2026-12-22 巡回の反省「訂正は1ファイルで閉じない」が、**今回は「訂正ではなく、別の行に書いた新事実を既存の推奨に反映しなかった」という形で再発した**。
 
-### 5.3 権限プロファイル
+### 5.3 権限プロファイル（**2026-12-31 巡回で全面拡充。従来は5行のスタブだった**）
 
-名前付きのファイルシステム・ネットワークアクセスプロファイルを定義可能。
+> **【この節が未突合の在庫から出てきた最大の収穫】** 従来この specs は「名前付きのファイルシステム・ネットワークアクセスプロファイルを定義可能」という1文と 4 行のコメント付き TOML しか持っていなかった。**一次定義ページ `learn.chatgpt.com/docs/permissions.md`（約 39KB）には 22 エントリの完全な Configuration spec があり**、`config-file/config-reference.md` でも裏が取れる。**権限プロファイルは Claude Code の `permissions.allow` / `deny` に構造上もっとも近い Codex 側の機構**であり、ここが空白だったことは mapping の対応付けにも影響していた（§5.3 末尾と mapping/shared-concepts.md §4 参照）。
+
+#### 5.3.1 ビルトインプロファイルと選択
+
+Codex は**3つのビルトイン権限プロファイル**を持つ。
+
+| プロファイル | 内容 |
+|:--|:--|
+| `:read-only` | ローカルコマンド実行を読み取り専用に保つ |
+| `:workspace` | **アクティブなワークスペースルートとシステム一時ディレクトリ**への書き込みを許可 |
+| `:danger-full-access` | ローカルサンドボックスの制限を解除。**広いアクセスを意図した場合のみ** |
+
+`[permissions.<name>]` でカスタムプロファイルを定義し、トップレベルの **`default_permissions`** にプロファイル名かビルトイン名を設定して選ぶ。
+
+> **【最重要。ハーネス設計に直結】`default_permissions` を `sandbox_mode` / `[sandbox_workspace_write]` と併用してはならない。** `config-file/config-reference.md` の `default_permissions` の説明が **"Don't combine with `sandbox_mode` or `[sandbox_workspace_write]`"** と明記し、`permissions.md` の移行節も **"Use one system or the other for a session, not both"** と書いている。**権限プロファイルは `sandbox_mode` ＋ `sandbox_workspace_write` の置き換え**であって、併記は未定義動作の作り込みになる。
+>
+> **本 specs / mapping は長らく `sandbox_mode = "read-only"` を「読み取り専用」の対応物として推奨してきた**（レガシー側として今も有効ではある）。**どちらの系を使うかをハーネスごとに1つ決め、混ぜないこと。** 公式が示す移行の出発点は次のとおり。
+>
+> | ワークフロー | 推奨 |
+> |:--|:--|
+> | 読み取り専用 | ビルトイン `:read-only`、または必要な箇所だけ read を与えるカスタムプロファイル |
+> | ワークスペース編集 | ビルトイン `:workspace`、または `:workspace_roots` 経由で書き、必要な temp / cache パスだけ足すカスタムプロファイル |
+> | 無制限ローカル実行 | `:danger-full-access`（**意図的に最も広いアクセスを選ぶときだけ**） |
+
+#### 5.3.2 `extends` による継承
 
 ```toml
-default_permissions = "restricted"
+default_permissions = "project-edit"
 
-[permissions.restricted]
-# ファイルシステムとネットワークのアクセスルールを定義
-# deny-read グロブで秘密情報を含むパスを読み取り禁止に指定可能（0.122.0+）
-# 管理対象 deny-read は強制要件として設定可能
+[features]
+network_proxy = true
+
+[permissions.project-edit]
+description = "Project editing with OpenAI API access."
+extends = ":workspace"
+
+[permissions.project-edit.filesystem.":workspace_roots"]
+"**/*.env" = "deny"
+
+[permissions.project-edit.network]
+enabled = true
+
+[permissions.project-edit.network.domains]
+"api.openai.com" = "allow"
 ```
+
+- **ビルトインからの継承が推奨される**（ベースラインの保護が引き継がれるため）。**`:workspace` を継承すると、ワークスペースルート内の `.git` / `.agents` / `.codex` / `.aws` が read-only に保たれる**（明示的に上書きしない限り）
+- 継承元にできるのは **`:read-only` / `:workspace` / 他の名前付きプロファイル**。**`:danger-full-access` は継承不可**で、未知の親と継承の循環も拒否される
+- **`description` は `extends` で継承されない**
+- プロファイルは通常の設定レイヤーモデルにも従い、**上位レイヤーが同名プロファイルのエントリを、プロファイル全体を書き直さずに追加・置換できる**（組織レベルと個人レベルが同じプロファイル名に別々のワークスペースルートを足せる）
+
+#### 5.3.3 Configuration spec（全 22 エントリ）
+
+| エントリ | 型 / 値 | 既定 | 内容 |
+|:--|:--|:--|:--|
+| `default_permissions` | プロファイル名 | なし | 既定で適用するプロファイル。`[permissions]` 配下かビルトインに一致が必要。**予測可能な挙動のため明示すること** |
+| `[permissions.<name>]` | テーブル | なし | 名前付きプロファイルの定義 |
+| `permissions.<name>.description` | 文字列 | なし | 人間向け説明。**`extends` で継承されない** |
+| `permissions.<name>.extends` | プロファイル名 | なし | 継承元。`:danger-full-access` / 未知の親 / 循環は拒否 |
+| `[permissions.<name>.workspace_roots]` | テーブル | なし | プロファイル定義のワークスペースルートを追加（セッションのランタイムルートと併存） |
+| `permissions.<name>.workspace_roots."<path>"` | boolean | `false` | `true` でそのパスをルート集合に追加。`false` は非活性 |
+| `[permissions.<name>.filesystem]` | テーブル | なし | パス → アクセス値 / スコープ付きサブパスマップ。**テーブルが無い・空の場合はアクセス制限のまま起動時警告が出る** |
+| `permissions.<name>.filesystem.glob_scan_max_depth` | 数値 | なし | **Linux / WSL / ネイティブ Windows** で deny-read グロブの事前展開深度を制限。`**` の無制限パターンを事前展開する必要があるときは **1 以上**。大きいほど起動時のスキャンが重い |
+| `[permissions.<name>.filesystem]."<path>"` | `read` / `write` / `deny` | なし | 直接アクセスの付与。**`deny` は同じ具体度の `write` / `read` に勝つ**。ランタイムが強制できない直接 write ルールは拒否される |
+| `[permissions.<name>.filesystem."<path>"]."<subpath>"` | `read` / `write` / `deny` | なし | `<path>` の子孫へのアクセス。基底パスは `.`。他のサブパスは相対の子孫のみで `.` / `..` 成分は不可 |
+| `[permissions.<name>.network]` | テーブル | なし | コマンドのネットワークアクセスと、**稼働中のネットワークプロキシが強制するポリシー**。管理側のネットワーク要件がプロキシを起動しない限り **`features.network_proxy` を有効化すること** |
+| `permissions.<name>.network.enabled` | boolean | `false` | プロファイル内のコマンドにネットワークアクセスを許可。**プロキシは起動しない** |
+| `[permissions.<name>.network.domains]` | テーブル | なし | ホストパターン → `allow` / `deny`。**ルールはプロキシ稼働時のみ適用**。**`allow` エントリが1つも無ければプロキシは全ドメインをブロック**。`deny` が `allow` を上書き |
+| `permissions.<name>.network.domains."<pattern>"` | `allow` / `deny` | なし | 完全一致ホスト / `*.example.com`（サブドメイン）/ `**.example.com`（apex ＋ サブドメイン）/ `*`（**allow 専用**のグローバルワイルドカード）。パターンは trim・小文字化・末尾ドット除去・ポート／角括弧除去で正規化される |
+| `[permissions.<name>.network.unix_sockets]` | テーブル | なし | Unix ソケット allowlist の上書き。**Docker 等のローカル統合にのみ使う** |
+| `permissions.<name>.network.unix_sockets."<path>"` | `allow` / `deny` | なし | 絶対パスを allowlist に追加／拒否 |
+| `permissions.<name>.network.proxy_url` | URL | `http://127.0.0.1:3128` | `HTTP_PROXY` / `HTTPS_PROXY` / WebSocket プロキシ変数等に使われる HTTP プロキシリスナ |
+| `permissions.<name>.network.enable_socks5` | boolean | `true` | `ALL_PROXY` / FTP プロキシ変数用の SOCKS5 リスナ |
+| `permissions.<name>.network.socks_url` | URL | `http://127.0.0.1:8081` | SOCKS5 リスナのアドレス |
+| `permissions.<name>.network.enable_socks5_udp` | boolean | `true` | SOCKS5 リスナ有効時の UDP サポート |
+| `permissions.<name>.network.allow_upstream_proxy` | boolean | `true` | 上流の `HTTP(S)_PROXY` / `ALL_PROXY` を尊重 |
+| `permissions.<name>.network.allow_local_binding` | boolean | `false` | `true` で**ローカル／プライベートネットワークのガードを解除**。`false` のときは `localhost` / `127.0.0.1` 等の**完全一致リテラルを明示 allowlist する必要があり、ローカル／プライベート IP に解決されるホスト名はブロックされ続ける** |
+| `permissions.<name>.network.dangerously_allow_non_loopback_proxy` | boolean | `false` | プロキシリスナの非ループバックバインドを許可。通常のローカル開発では未設定のまま |
+| `permissions.<name>.network.dangerously_allow_all_unix_sockets` | boolean | `false` | Unix ソケット allowlist をバイパスする**広いローカル脱出口** |
+
+> **【セキュリティ直結。もっとも誤解しやすい点】`network.enabled = true` だけではドメイン allowlist は効かない。** `enabled` は**プロキシを起動しない**ため、**プロキシが稼働していないとコマンドはドメイン制限なしに直接接続できる**。`cyber-safety/recommended-configuration.md` も **「`network_proxy` フィーチャが承認済みドメインを強制する。これが無いと `network.enabled = true` は直接のネットワークアクセスを許し、ラボの allowlist は宛先を制限しない」**と念を押している。**`[features] network_proxy = true` とセットで書くこと。**
+>
+> **逆向きの罠**: プロキシが稼働していて **`allow` エントリが1つも無い**場合は**全ドメインがブロックされる**。「書かなければ素通し」ではない。
+
+#### 5.3.4 強制の仕組み（プラットフォーム別）
+
+| OS | 実装 | 注意 |
+|:--|:--|:--|
+| macOS | **Seatbelt** サンドボックスプロファイル | **選択したポリシーをプラットフォームのサンドボックスが強制できない場合、Codex は黙って非サンドボックスで実行せず、コマンドの実行を拒否する**（fail closed） |
+| Linux / WSL | **bubblewrap** ＋ **seccomp** | **レガシーの Landlock は app-server の Unix ソケットを隔離できず、ファイルシステム制限ポリシーに対しては拒否される。アップグレード時は `features.use_legacy_landlock` を無効化すること。** 必要な bubblewrap 操作をブロックするホストではこれらのポリシーを実行できない |
+| Windows | **MXC** のプロセス隔離 | 有効化前に MXC 互換性を確認（§1 の MXC 注意を参照）。レガシーの `elevated` は低権限サンドボックスユーザー＋ファイルシステム境界＋ファイアウォール規則を使う。**`unelevated` はネットワーク隔離が弱く、read/write の分割カーブアウトを全ては強制できないため、サポートされないポリシーは拒否される。Linux のサンドボックスモデルが要るなら WSL を使う** |
+
+#### 5.3.5 管理側（`requirements.toml`）からの制約
+
+- **`allowed_permission_profiles`** は**「省略＝拒否」セマンティクス**（`true` のものだけ許可。省略・`false` は拒否で、**将来の Codex が追加するプロファイルも自動では許可されない**）。要件ソースを合成するときはプロファイル名で突合し、**上位の要件ソースが `false` で下位の許可を取り消せる**
+- 管理側の **`default_permissions` は `allowed_permission_profiles` で許可されたプロファイルでなければならない**。**省略した場合、`:workspace` と `:read-only` の両方が明示的に許可されているときに限り `:workspace` が既定になる**
+- 管理組織は **`:danger-full-access` と `--yolo` を除外**し、承認ポリシーを制限し、Auto-review を必須化できる
+
+#### 5.3.6 権限プロファイルが支配しない範囲
+
+**権限プロファイルが支配するのは「自マシンで動くサンドボックス化コマンド」だけ**。次はそれぞれ別の制御を使う（mapping/shared-concepts.md §4 の「両プラットフォーム共通の構造的な穴」も参照）。
+
+- **Web 検索**: ホスト側の検索ツールが独自のアクセス設定を使う。`web_search` と、管理クライアントでは `allowed_web_search_modes` で制御する。**`tools.web_search.allowed_domains` は検索結果のフィルタであって、コマンドのネットワークアクセスではない**
+- **アプリ / コネクタ**: サービス側接続・ワークスペース権限・アプリ／ツール設定
+- **MCP サーバー**: ローカル・リモートとも自前のプロセス／トランスポート。`mcp_servers` 設定と管理側のサーバー allowlist で制御
+- **ブラウザ / Computer Use**: それぞれのフィーチャーと承認制御
+- **Codex サービストラフィック**: モデル・認証等はクライアント側の HTTP / システムプロキシ設定
+- **Codex Cloud**: 環境側のネットワーク設定
+
+**書き込みの危険性についての公式の注意**: 書き込み可能なプロファイルは永続的な変更を作れる。**スクリプト / ビルドステップ / パッケージマネージャのフック / シェル起動ファイル / 共有ディレクトリへの書き込みは、後続のツールやユーザーが元のサンドボックス文脈の外で実行しうるため、機微な操作として扱うこと。**
+
+#### 5.3.7 既存の収載事項
+
+- deny-read グロブで秘密情報を含むパスを読み取り禁止に指定可能（0.122.0+）。管理対象 deny-read は強制要件として設定可能
+- **アクティブなプロファイル内では、広いパスが read / write でも、より狭い deny ルールが効き続ける**（ワークスペースルートを書き込み可能にしつつ `.env` を `deny` にできる）
 
 隔離 `codex exec` 実行時はユーザー設定の permission プロファイルをバイパスし、ジョブ固有のサンドボックス境界のみ適用される（0.122.0+）。
 

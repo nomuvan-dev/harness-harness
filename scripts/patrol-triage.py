@@ -670,12 +670,35 @@ def normalize_cosmetic(text):
     return text
 
 
+# --- HTML / API を返すホスト（2026-12-31 巡回で追加） ---------------------
+# これらは毎回ビルド ID・トークン・カウンタ等でバイトが動くため、ハッシュの差分は
+# 実変更の根拠にならない（スキル Phase 1-4 の「HTML を返すページ」の規則）。
+# ただし *自動でノイズ扱いにしてはならない*: api.github.com/.../releases は
+# 新リリースという実変更もここに現れる。別バケットに分けて「本文で判定せよ」と
+# 言わせるだけにする。
+#
+# 2026-12-31 巡回の経緯: この回は changed 19 件が「全件 REAL」と出て、
+# 規則どおり自分のコードを疑った。コードは正しく、19 件すべてがこのホスト群
+# だった——つまり `noise` は 2 回の巡回を通じて *HTML ホストの churn という
+# ノイズの形を一度も知らなかった*。「ノイズ 0 件」の警告も、
+# 分母が churn だけの回には意味がない。
+_HTML_CHURN = (
+    'github.com/', 'api.github.com/', 'skills.sh', 'agentskills.io',
+    'claude.com/plugins', 'developers.openai.com/',
+    'learn.chatgpt.com/docs/changelog',
+)
+
+
+def _is_html_churn(u):
+    return any(h in u for h in _HTML_CHURN) and not u.endswith('.md')
+
+
 def noise(pages_root, urls=None, cache_root=None):
-    """changed と判定された URL を、実質変更 / ノイズのみ に分類する。"""
+    """changed と判定された URL を、実質変更 / ノイズのみ / HTML churn に分類する。"""
     cache_root = cache_root or MD_CACHE
     if urls is None:
         urls = sorted(json.load(open(META))["urls"])
-    real, noise_only, nocache = [], [], []
+    real, noise_only, nocache, churn = [], [], [], []
     for u in urls:
         f = re.sub(r'/', '_', u.replace('https://', ''))
         new_p = os.path.join(pages_root, f)
@@ -689,18 +712,27 @@ def noise(pages_root, urls=None, cache_root=None):
             continue
         if normalize_cosmetic(a) == normalize_cosmetic(b):
             noise_only.append(u)
+        elif _is_html_churn(u):
+            churn.append(u)
         else:
             real.append(u)
     print(f"実質変更 {len(real)} / 整形ノイズのみ {len(noise_only)} "
-          f"/ 本文キャッシュなし {len(nocache)}")
-    if not noise_only:
+          f"/ HTML churn（本文で判定） {len(churn)} / 本文キャッシュなし {len(nocache)}")
+    # ノイズ 0 件の警告は、.md ページが動いた回にだけ意味がある
+    if not noise_only and (real or nocache):
         print("  ←ノイズ 0 件。正規化が効いていない可能性を疑うこと"
-              "（前回は 93 件中 43 件がノイズだった）")
+              "（2026-12-29 は 93 件中 43 件がノイズだった）")
     for u in real:
         print("  REAL  " + u)
+    for u in churn:
+        print("  HTML? " + u)
     for u in nocache:
         print("  NEW?  " + u)
-    return real, noise_only, nocache
+    if churn:
+        print("  → HTML? は毎回バイトが動くホスト。`.md` 版の本文か、"
+              "API なら中身（リリースのタグ一覧等）を直接比べて判定すること。"
+              "*自動でノイズ扱いにしていない*のは、新リリースもここに現れるため。")
+    return real, noise_only, nocache, churn
 
 
 def _noise_regression():
@@ -727,12 +759,31 @@ def _noise_regression():
          False),
     ]
     bad = 0
+    # 2026-12-31 巡回の実際の失敗で固定: HTML / API ホストの churn を
+    # `noise` が一度も知らず、19 件を全件 REAL と報告していた。
+    churn_cases = [
+        ("https://api.github.com/repos/openai/codex/releases", True),
+        ("https://github.com/anthropics/skills", True),
+        ("https://skills.sh/", True),
+        ("https://claude.com/plugins", True),
+        ("https://learn.chatgpt.com/docs/changelog", True),
+        ("https://developers.openai.com/codex/skills", True),
+        # `.md` を返すページは churn 扱いしない（実変更の根拠になる）
+        ("https://code.claude.com/docs/en/settings.md", False),
+        ("https://learn.chatgpt.com/docs/permissions.md", False),
+        # 同じホストでも .md 版は本文として扱う
+        ("https://learn.chatgpt.com/docs/hooks.md", False),
+    ]
+    for u, want in churn_cases:
+        if _is_html_churn(u) != want:
+            bad += 1
+            print(f"  MISS  noise/churn: {u} -> {_is_html_churn(u)}, 期待 {want}")
     for old, new, want in cases:
         got = normalize_cosmetic(old) == normalize_cosmetic(new)
         if got != want:
             bad += 1
             print(f"  MISS  noise: {old!r} vs {new!r} -> {got}, 期待 {want}")
-    return bad == 0, len(cases)
+    return bad == 0, len(cases) + len(churn_cases)
 
 
 

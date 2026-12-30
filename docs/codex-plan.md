@@ -114,9 +114,9 @@ Codex CLI を Claude の単純な変換先ではなく第一級ターゲット�
   - `model = "gpt-5.4"`
   - `approval_policy = "on-request"`
   - `sandbox_mode = "workspace-write"`
-  - `personality = "pragmatic"`
+  - ~~`personality = "pragmatic"`~~ — **0.156.0 で非推奨。`personality = "pragmatic"` / `personality = "friendly"` は応答スタイルを選択しなくなったため書かない**（2026-12-31 巡回で削除）。応答スタイルは `AGENTS.md` 側の指示で表現する
   - `web_search = "disabled"` または `cached` を用途別に分ける
-- `profiles.*` で前述の運用モードを定義する
+- 運用モードの切り替えは **`~/.codex/<name>.config.toml`**（`--profile <name>` で選択）で定義する。**`[profiles.*]` テーブルは 0.134.0 で廃止され、プロジェクトの `.codex/config.toml` にプロファイルは置けない**（2026-12-31 巡回で訂正。specs/codex/configuration.md §3.1）
 - `shell_environment_policy` を設定し、秘匿環境変数の漏洩を防ぐ
 - `history.persistence` は対話と CI で使い分ける
 - `features.multi_agent` は明示的に opt-in にし、初期ハーネスの必須要件にしない
