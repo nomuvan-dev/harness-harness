@@ -58,7 +58,7 @@ Codex の `AGENTS.override.md` は同一ディレクトリの `AGENTS.md` を完
 
 | Codex CLI | Claude Code | 備考 |
 |:--|:--|:--|
-| `[profiles.*]` セクション | **直接対応なし** | 代替: 複数の `settings.local.json` を切り替えるスクリプト、または CLI フラグで個別指定 |
+| ~~`[profiles.*]` セクション~~ → **`~/.codex/<name>.config.toml`** | **直接対応なし** | 代替: 複数の `settings.local.json` を切り替えるスクリプト、または CLI フラグで個別指定。**2026-12-31 巡回で訂正: Codex 側の `[profiles.*]` テーブル自体が 0.134.0 で廃止**され、現行はプロファイル1つにつきファイル1つ（`--profile <name>`）。**ユーザーレベル専用でプロジェクトには同梱できず、プロジェクト設定に負ける**ため、ハーネス移植の観点では「Claude 側に対応なし」以前に**Codex 側もプロジェクト単位の仕組みではない** |
 | `--profile fast` | `--model <model>` + 個別フラグ | Claude は個別パラメータをフラグで指定 |
 | `profile = "default"` | **対応なし** | Claude はデフォルトプロファイル概念なし |
 
@@ -85,7 +85,7 @@ echo "プロファイル '$1' を有効化しました"
 |:--|:--|:--|
 | `approval_policy = "on-request"` | `permissions.defaultMode` + `permissions.ask` | デフォルトの確認付き実行 |
 | `approval_policy = "never"` | `bypassPermissions` モード | 両方とも非推奨 |
-| ~~`approval_policy = "untrusted"`~~ → `[projects."<path>"] trust_level = "untrusted"` | `permissions.allow`（安全なもののみ） + `permissions.deny`（危険なもの） | Claude の方が細粒度で制御可能。**2026-12-28 巡回で訂正: `approval_policy = "untrusted"` は廃止**。`~/.codex/config.toml` の `[projects."<path>"] trust_level = "untrusted"` へ移行（`approval_policy` は明示しない）。**2026-12-30 巡回で追補: この移行先には但し書き3点がある**（①`approval_policy` を明示すると `trust_level` が効かない ②managed `allowed_approval_policies` に `untrusted` が要る ③プロジェクトローカル設定が無効化される）。詳細は specs/codex/configuration.md §5.2 |
+| ~~`approval_policy = "untrusted"`~~ → `[projects."<path>"] trust_level = "untrusted"` | `permissions.allow`（安全なもののみ） + `permissions.deny`（危険なもの） | Claude の方が細粒度で制御可能。**2026-12-28 巡回で訂正: `approval_policy = "untrusted"` は廃止**。`~/.codex/config.toml` の `[projects."<path>"] trust_level = "untrusted"` へ移行（`approval_policy` は明示しない）。**2026-12-30 巡回で追補: この移行先には但し書き3点がある**（①`approval_policy` を明示すると `trust_level` が効かない ②managed `allowed_approval_policies` に `untrusted` が要る ③プロジェクトローカル設定が無効化される（**2026-12-31 巡回で射程を特定: `.codex/config.toml` だけでなくプロジェクトローカルの hooks と rules も読まれなくなる**。ユーザー／システム層は引き続き読まれる））。詳細は specs/codex/configuration.md §5.2 |
 | `--full-auto`（0.147.0 で削除） | **対応なし** | Codex 側は `--sandbox workspace-write` へ移行。Claude 代替: `permissions.allow` で必要なツールを個別許可 |
 | `--approve-for-me`（0.147.0+） | `permissions.allow` + auto mode | 自動レビュー済み承認。Claude では allowlist と auto モードで近似 |
 | `--yolo` | `bypassPermissions` | 両方とも全バイパス（非推奨） |
@@ -95,7 +95,7 @@ echo "プロファイル '$1' を有効化しました"
 
 | Codex CLI | Claude Code 設定 |
 |:--|:--|
-| ~~`approval_policy = "untrusted"`~~ → `[projects."<path>"] trust_level = "untrusted"` | `"permissions.allow": ["Read", "Grep", "Glob"]` で安全なツールのみ許可。**2026-12-28 巡回で訂正: `approval_policy = "untrusted"` は廃止**。`~/.codex/config.toml` の `[projects."<path>"] trust_level = "untrusted"` へ移行（`approval_policy` は明示しない）。**2026-12-30 巡回で追補: この移行先には但し書き3点がある**（①`approval_policy` を明示すると `trust_level` が効かない ②managed `allowed_approval_policies` に `untrusted` が要る ③プロジェクトローカル設定が無効化される）。詳細は specs/codex/configuration.md §5.2 |
+| ~~`approval_policy = "untrusted"`~~ → `[projects."<path>"] trust_level = "untrusted"` | `"permissions.allow": ["Read", "Grep", "Glob"]` で安全なツールのみ許可。**2026-12-28 巡回で訂正: `approval_policy = "untrusted"` は廃止**。`~/.codex/config.toml` の `[projects."<path>"] trust_level = "untrusted"` へ移行（`approval_policy` は明示しない）。**2026-12-30 巡回で追補: この移行先には但し書き3点がある**（①`approval_policy` を明示すると `trust_level` が効かない ②managed `allowed_approval_policies` に `untrusted` が要る ③プロジェクトローカル設定が無効化される（**2026-12-31 巡回で射程を特定: `.codex/config.toml` だけでなくプロジェクトローカルの hooks と rules も読まれなくなる**。ユーザー／システム層は引き続き読まれる））。詳細は specs/codex/configuration.md §5.2 |
 | `approval_policy = "on-request"` | デフォルト動作。必要に応じて `"permissions.allow": ["Bash(npm test)"]` で個別許可 |
 | `approval_policy = "never"` | `"permissions.allow": ["Bash(*)", "Edit(*)", "Write(*)"]` で全許可（非推奨） |
 
@@ -363,7 +363,7 @@ Codex の `[shell_environment_policy]` はサブプロセスの環境変数を�
 
 ### 12.4 応答スタイル（personality）
 
-Codex の `personality` 設定（`none`/`friendly`/`pragmatic`）。Claude Code には対応なし。
+~~Codex の `personality` 設定（`none`/`friendly`/`pragmatic`）~~ — **2026-12-31 巡回で訂正: `personality = "friendly"` / `personality = "pragmatic"` は 0.156.0 で非推奨となり、応答スタイルを選択しなくなった**（公式サンプル `config-file/config-sample.md` も「Legacy friendly and pragmatic values are accepted but no longer select a style」と明記。TUI からの選択も削除済み）。**値は受理されるのでエラーにならず、黙って無視される。** Claude Code には元々対応がないが、**Codex 側でも現役の機構ではない**ため、変換時に代替を用意する必要はない。応答スタイルは両プラットフォームとも `CLAUDE.md` / `AGENTS.md` の指示で表現する。
 
 代替策:
 - CLAUDE.md に応答スタイルの指示を記述（例: 「簡潔で実用的な応答を心がけること」）

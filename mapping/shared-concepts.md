@@ -106,11 +106,22 @@ servers:
 | **デフォルト動作** | 確認あり | `on-request`（確認あり） | 同等 |
 | **全許可** | `permissions.allow: ["Bash(*)"]` 等 | `approval_policy = "never"` | 概念は同等。非推奨 |
 | **全バイパス** | `bypassPermissions` | `--yolo` | 両方とも非推奨 |
-| **読み取り専用** | `permissions.allow: ["Read", "Grep", "Glob"]` | `sandbox_mode = "read-only"` ＋ `approval_policy = "on-request"` | 近い動作。**2026-12-28 巡回で訂正: `approval_policy = "untrusted"` は廃止**。`~/.codex/config.toml` の `[projects."<path>"] trust_level = "untrusted"` へ移行（`approval_policy` は明示しない）。**2026-12-30 巡回で追補: この移行先には但し書き3点がある**（①`approval_policy` を明示すると `trust_level` が効かない ②managed `allowed_approval_policies` に `untrusted` が要る ③プロジェクトローカル設定が無効化される）。詳細は specs/codex/configuration.md §5.2 |
+| **読み取り専用** | `permissions.allow: ["Read", "Grep", "Glob"]` | `sandbox_mode = "read-only"` ＋ `approval_policy = "on-request"` | 近い動作。**2026-12-28 巡回で訂正: `approval_policy = "untrusted"` は廃止**。`~/.codex/config.toml` の `[projects."<path>"] trust_level = "untrusted"` へ移行（`approval_policy` は明示しない）。**2026-12-30 巡回で追補: この移行先には但し書き3点がある**（①`approval_policy` を明示すると `trust_level` が効かない ②managed `allowed_approval_policies` に `untrusted` が要る ③プロジェクトローカル設定が無効化される（**2026-12-31 巡回で射程を特定: `.codex/config.toml` だけでなくプロジェクトローカルの hooks と rules も読まれなくなる**。ユーザー／システム層は引き続き読まれる））。詳細は specs/codex/configuration.md §5.2 |
 | **個別許可** | `permissions.allow: ["Bash(npm test)"]` | `prefix_rule(pattern = ["npm","test"], decision = "allow")`（`/permissions` の TUI 許可も `~/.codex/rules/default.rules` へ書き込まれる） | **2026-12-19 更新**: 対応付く。Claude は「ツール名＋入力パターン」、Codex は「`execvp` 引数リストのプレフィックス」が単位 |
 | **個別拒否** | `permissions.deny: [...]` | `prefix_rule(..., decision = "forbidden")` | **2026-12-19 訂正（従来「なし。Claude 固有」としていた）**。最も厳しい決定が勝つ（`forbidden` > `prompt` > `allow`） |
 | **ルールの検証** | **部分的にあり**（2026-12-28 巡回で訂正。従来「なし」は言いすぎだった）: `claude doctor` が **settings から拒否されたエントリを列挙**するので**書式・キー名の妥当性までは検証できる**。ただし**「このコマンドが許可されるか」という実挙動の判定を事前に試す公式コマンドはなく**、そこは `/permissions` 等で実際に動かして確かめるしかない | **`codex execpolicy check --rules <file> -- <cmd>`** ＋ ルール内の `match` / `not_match` | **Codex 固有の強み**。ハーネスが配る権限ルールを CI で回帰テストできる。**さらに 2026-12-28 巡回で `codex sandbox <platform>`（別名 `codex debug`。`codex sandbox seatbelt` / `codex sandbox landlock`）を収載** — ルール定義の静的検証（`execpolicy check`）に加えて**サンドボックス境界の実挙動**を、タスクを走らせずに検証できる（macOS は `--log-denials` で拒否を出せる）。Claude Code 側にこの二段構えに相当するものはない。**ただし 2026-12-28 巡回で判明した重要な限定**: `codex exec --ignore-rules` を付けると**その実行に限り `.rules` を一切読み込まない**ため、**CI で回帰テストした `.rules` は呼び出し側が1フラグで無効化できる**。`.rules` の検証可能性は「配った内容が意図どおりか」を保証するだけで、「実行時に必ず適用される」ことは保証しない（`--ignore-user-config` / `--dangerously-bypass-approvals-and-sandbox` も同様）。**Codex の強みを設計に織り込むときは、フラグを起動側で塞ぐ前提とセットにすること** |
 | **TUI 設定** | `/permissions` | `/permissions` | 同等 |
+| **ファイルパス単位の許可／拒否** | `permissions.allow` / `deny` の `Read(...)` / `Edit(...)` ルール、`permissions.blockReadsOutsideWorkingDirectories` | **権限プロファイル `[permissions.<name>.filesystem]`**（パス → `read` / `write` / `deny`、サブパスマップ、`:workspace_roots`） | **2026-12-31 巡回で新規追加。従来この行は存在せず、Codex 側のファイルパス権限は `sandbox_mode` としか対応付けていなかった**。**構造的には権限プロファイルのほうが Claude の `permissions` に近い**（どちらも「パス／対象 → 許可・拒否」の宣言で、**より狭い `deny` が広い許可に勝つ**点まで共通）。Codex 側は 22 エントリの完全な仕様を持つ（specs/codex/configuration.md §5.3） |
+
+> **【2026-12-31 巡回で新規収載。Codex 側には排他な2系統があり、混ぜてはならない】** Codex のローカル権限には **①レガシーの `sandbox_mode` ＋ `[sandbox_workspace_write]`** と **②権限プロファイル（`default_permissions` ＋ `[permissions.<name>]`）** の2系統があり、**公式は「どちらか一方を使い、両方は使うな」と明記している**（`config-reference.md` の `default_permissions`: *"Don't combine with `sandbox_mode` or `[sandbox_workspace_write]`"*）。
+>
+> **この mapping は長く①だけを Claude の `permissions` 対応物として書いてきた**が、**Claude の `permissions.allow` / `deny` に構造が対応するのは②のほう**である。変換するときは:
+>
+> - **Claude の `permissions` が「ツール単位の粗い許可」で足りるなら** → Codex は①（`sandbox_mode`）で足りる。既存の記述どおり
+> - **Claude の `permissions` が「パス単位の deny」を含むなら**（`.env` の読み取り禁止など） → Codex は②の `[permissions.<name>.filesystem]` に写すこと。①には**パス単位の deny を表現する手段がない**
+> - **両方を書いた `config.toml` を生成してはならない**
+
+> **【同じく 2026-12-31 巡回で収載。ネットワーク側の罠】** Codex のドメイン allowlist は **`[features] network_proxy = true` が無いと一切効かない**。`permissions.<name>.network.enabled = true` は**プロキシを起動しないため、プロキシ不在ならコマンドはドメイン制限なしに直接接続できる**。逆にプロキシ稼働下で `allow` エントリが1つも無ければ**全ドメインがブロックされる**。**Claude 側の `sandbox.network.allowedDomains` は「サンドボックス設定を書けば効く」のに対し、Codex 側は「プロキシ機能の有効化」という別のスイッチとセット**という非対称がある（specs/codex/configuration.md §5.3.3）。
 
 > **【2026-12-27 巡回で新規収載。両プラットフォーム共通の構造的な穴】ファイル権限は「エージェントのツール / サンドボックス化コマンド」までしか届かず、MCP サーバーは両方で境界の外にある**
 >
@@ -130,7 +141,7 @@ servers:
 
 | 抽象レベル | Claude Code | Codex CLI | 説明 |
 |:--|:--|:--|:--|
-| `strict` | `permissions.allow: ["Read", "Grep", "Glob"]` | `sandbox_mode = "read-only"` ＋ `approval_policy = "on-request"`（**2026-12-30 巡回で訂正: 従来ここに併記していた「より厳しくするなら `trust_level = "untrusted"`」は削除。`on-request` の明示がプロジェクト由来ポリシーを上書きするため打ち消し合う**） | 読み取りのみ自動、他は全て確認。**2026-12-28 巡回で訂正: `approval_policy = "untrusted"` は廃止**。`~/.codex/config.toml` の `[projects."<path>"] trust_level = "untrusted"` へ移行（`approval_policy` は明示しない）。**2026-12-30 巡回で追補: この移行先には但し書き3点がある**（①`approval_policy` を明示すると `trust_level` が効かない ②managed `allowed_approval_policies` に `untrusted` が要る ③プロジェクトローカル設定が無効化される）。詳細は specs/codex/configuration.md §5.2 |
+| `strict` | `permissions.allow: ["Read", "Grep", "Glob"]` | `sandbox_mode = "read-only"` ＋ `approval_policy = "on-request"`（**2026-12-30 巡回で訂正: 従来ここに併記していた「より厳しくするなら `trust_level = "untrusted"`」は削除。`on-request` の明示がプロジェクト由来ポリシーを上書きするため打ち消し合う**） | 読み取りのみ自動、他は全て確認。**2026-12-28 巡回で訂正: `approval_policy = "untrusted"` は廃止**。`~/.codex/config.toml` の `[projects."<path>"] trust_level = "untrusted"` へ移行（`approval_policy` は明示しない）。**2026-12-30 巡回で追補: この移行先には但し書き3点がある**（①`approval_policy` を明示すると `trust_level` が効かない ②managed `allowed_approval_policies` に `untrusted` が要る ③プロジェクトローカル設定が無効化される（**2026-12-31 巡回で射程を特定: `.codex/config.toml` だけでなくプロジェクトローカルの hooks と rules も読まれなくなる**。ユーザー／システム層は引き続き読まれる））。詳細は specs/codex/configuration.md §5.2 |
 | `standard` | デフォルト | `approval_policy = "on-request"` | 書き込み・コマンド実行に確認 |
 | `permissive` | 主要ツールを `allow` に追加 | `approval_policy = "never"` + サンドボックス | 確認なし（サンドボックスで保護） |
 | `unrestricted` | `bypassPermissions` | `--yolo` | 全制限解除（非推奨） |

@@ -1,32 +1,37 @@
 # harness-harness Codex CLI configuration
+#
+# 注意: このファイルは **プロジェクトローカル設定** である。
+# 2026-12-31 巡回で判明した制約（specs/codex/configuration.md §1.2 / §3.1 参照）:
+#   - プロジェクトローカルでは `profiles` を含む 10 キーが無視され、起動時警告が出るだけ。
+#     → プロファイルはここに書けない。`~/.codex/<name>.config.toml` に置く。
+#   - 0.134.0 以降、`[profiles.<name>]` テーブル自体が読まれない（記法としても廃止）。
+#   - 優先順位はプロジェクト設定 > プロファイルファイル。`--profile` では上書きできない。
 
 model = "gpt-5.6"
 approval_policy = "on-request"
 sandbox_mode = "workspace-write"
-personality = "pragmatic"
+# personality は 0.156.0 で非推奨。`friendly` / `pragmatic` は応答スタイルを
+# 選択しなくなっており（公式サンプルも "Legacy friendly and pragmatic values are
+# accepted but no longer select a style"）、書いても効かない。2026-12-31 巡回で削除。
 
 [shell_environment_policy]
 inherit = "core"
 exclude = ["*_SECRET", "*_TOKEN", "*_KEY"]
 
-# --- Profiles ---
-
-[profiles.safe]
-approval_policy = "on-request"
-sandbox_mode = "read-only"
-
-[profiles.author]
-approval_policy = "on-request"
-sandbox_mode = "workspace-write"
-
-[profiles.review]
-# 2026-12-28 巡回で修正: approval_policy = "untrusted" は廃止され、
-# 公式は「廃止された設定はクライアントの起動自体を妨げうる」と警告している。
-# review プロファイルは読み取り主体なので read-only + on-request に寄せる。
-approval_policy = "on-request"
-sandbox_mode = "read-only"
-model_reasoning_effort = "high"
-
-[profiles.ci]
-approval_policy = "never"
-sandbox_mode = "workspace-write"
+# --- プロファイルについて ---
+#
+# 旧版はここに [profiles.safe] / [profiles.author] / [profiles.review] / [profiles.ci]
+# の4テーブルを持っていたが、0.134.0 以降 **一切読まれていなかった**。
+# そのため `codex --profile safe` / `--profile review` は read-only にならず、
+# ベース設定の sandbox_mode = "workspace-write" のまま動いていた（沈黙する権限昇格）。
+#
+# 運用モードを分けたい場合は、各自の ~/.codex/ に次のファイルを置く:
+#
+#   ~/.codex/safe.config.toml     approval_policy = "on-request" / sandbox_mode = "read-only"
+#   ~/.codex/review.config.toml   上記 + model_reasoning_effort = "high"
+#   ~/.codex/ci.config.toml       approval_policy = "never"      / sandbox_mode = "workspace-write"
+#
+# ただし上記のとおり **プロジェクト設定のほうが強い** ため、
+# このファイルが sandbox_mode を定めている限りプロファイル側の sandbox_mode は効かない。
+# リポジトリ側で読み取り専用を強制したいなら、権限プロファイル（§5.3）か
+# .codex/rules/ の prefix_rule（§5.5）を使うこと。

@@ -229,7 +229,7 @@ codex -q "タスクの説明"
 | フラグ | 説明 |
 |--------|------|
 | `--model, -m <model>` | 使用モデルを指定 |
-| `--ask-for-approval, -a <policy>` | 承認ポリシー（`on-request` / `never`）。**2026-12-28 巡回で訂正: `untrusted` は廃止され、選択可能な承認ポリシーではなくなった**（指定すると起動を妨げうる）。厳しめの挙動は `~/.codex/config.toml` の `[projects."<path>"] trust_level = "untrusted"` へ移行する。**2026-12-30 巡回で追補: この移行先には但し書き3点がある**（①`approval_policy` を明示すると `trust_level` が効かない ②managed `allowed_approval_policies` に `untrusted` が要る ③プロジェクトローカル設定が無効化される）。詳細は specs/codex/configuration.md §5.2 |
+| `--ask-for-approval, -a <policy>` | 承認ポリシー（`on-request` / `never`）。**2026-12-28 巡回で訂正: `untrusted` は廃止され、選択可能な承認ポリシーではなくなった**（指定すると起動を妨げうる）。厳しめの挙動は `~/.codex/config.toml` の `[projects."<path>"] trust_level = "untrusted"` へ移行する。**2026-12-30 巡回で追補: この移行先には但し書き3点がある**（①`approval_policy` を明示すると `trust_level` が効かない ②managed `allowed_approval_policies` に `untrusted` が要る ③プロジェクトローカル設定が無効化される（**2026-12-31 巡回で射程を特定: `.codex/config.toml` だけでなくプロジェクトローカルの hooks と rules も読まれなくなる**。ユーザー／システム層は引き続き読まれる））。詳細は specs/codex/configuration.md §5.2 |
 | `--sandbox, -s <mode>` | サンドボックスモード（`read-only` / `workspace-write` / `danger-full-access`） |
 | `--profile, -p <name>` | 設定プロファイルを読み込み |
 | `--config, -c <key=value>` | 設定値を上書き。**0.175.0 で非推奨化され、レガシー設定キーに限定された**（2026-12-13 巡回で反映）。他の設定は専用フラグまたは `config.toml` を使う。**`-c` に依存する CI スクリプト・ハーネスは要修正** |
