@@ -346,7 +346,7 @@ fi
 | Hooks | 包括的（17+ イベント） | 11 イベント（0.148.0+） | **高**（構造が同型。共通 8 イベント。差分は通知系と Prompt/Agent ハンドラ） |
 | サブエージェント | 正式機能 | 実験的 | 低（機能差が大きい） |
 | Skills | 包括的 | 正式サポート（stable） | 高（SKILL.md フォーマット共通、ディレクトリ名変換のみ） |
-| プロファイル | なし | サポート | なし（Codex 固有、Claude はエイリアスで代替） |
+| プロファイル | なし | **サポート（ただしユーザーレベル専用）** | **2026-12-31 巡回で限定を追記**。Codex 固有ではあるが、**`~/.codex/<name>.config.toml` にしか置けず**（`profiles` はプロジェクトローカルの無視キー）、**プロジェクト設定より優先順位が低い**。**「ハーネスが配れる仕組み」ではない**ため、Claude 側の欠如を埋める必要は薄い。Claude 側はエイリアスで代替 |
 | 非対話実行 | サポート | 包括的 | 高（フラグ名変換で対応可能） |
 | Web 検索 | **`WebSearch` ツール** | **`web_search`（`disabled` / `cached` / `indexed` / `live`）** | **高**（**2026-12-20 巡回で訂正。従来「Claude 側はなし」としていたのは誤り**）。Claude は `WebSearch` / `WebFetch` ツールと `permissions` の `WebFetch(domain:...)` ルールで制御。Codex は `web_search` の4モードと管理側の `allowed_web_search_modes`（`disabled` は常に許可）で制御。**Codex 側はキャッシュ利用 / インデックス利用 / ライブ取得を段階で選べる**のが差分。**2026-12-27 巡回で追補**: Codex 側は **`--yolo` など full access サンドボックス設定を使っていると既定が `cached` ではなく `live` に変わる**（＝ライブページ由来のプロンプトインジェクションに露出する）。**full access を使うハーネスは `web_search` を明示指定すること**。なお `tools.web_search.allowed_domains` は**検索結果のドメインフィルタ**であって、サンドボックスのネットワークドメイン規則ともコネクタ / MCP サーバーの制限とも別物 |
 | メモリシステム | オートメモリ（既定オン、人が編集する前提） | **`[features] memories = true`（既定オフ、generated state 扱い）** | **中**（**2026-12-20 巡回で訂正。従来「Codex 側はなし」としていたのは誤り**）。双方に機構があるがファイル構造も編集方針も非互換。[claude-to-codex.md §9](claude-to-codex.md) 参照 |
