@@ -73,7 +73,7 @@ mainは司令塔（統合・監視）。日常の編集作業はworktreeで行�
 ```bash
 git worktree add ../harnesss-harness-wt-research-xxx -b research/xxx origin/main
 git -C ../harnesss-harness-wt-research-xxx submodule update --init --recursive
-codex exec --cd ../harnesss-harness-wt-research-xxx --profile author "タスク"
+codex exec --cd ../harnesss-harness-wt-research-xxx "タスク"   # --profile は ~/.codex/<name>.config.toml がある場合のみ
 # 完了後
 git worktree remove ../harnesss-harness-wt-research-xxx
 ```

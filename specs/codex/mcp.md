@@ -105,7 +105,14 @@ codex mcp add my-oauth-server --url https://example.com/mcp \
 | `disabled_tools` | なし | 無効化するツールのブラックリスト |
 | `mcp_oauth_callback_port` | 自動 | OAuth コールバックポート |
 | `mcp_oauth_callback_url` | 自動 | OAuth コールバック URL |
-| `output_token_limit` | なし | **ツール単位**の出力トークン上限（0.152.0+）。セッション再開をまたいでも truncation が一貫する。設定キーの正確な配置は 2026-09-02 時点で公式 config reference に未収載 |
+| `output_token_limit` | なし | **ツール単位**の出力トークン上限（0.152.0+）。セッション再開をまたいでも truncation が一貫する。**2027-01-01 巡回で配置を確認**: `mcp_servers.<id>.tools.<name>.output_token_limit` として公式リファレンスに収載済み（正の整数。標準の 20% シリアライズ余裕分の前。そのツールについてモデル既定の出力打ち切り予算を上書きする） |
+| `default_tools_approval_mode` | なし | **2027-01-01 巡回で新規収載。このサーバーのツール既定の承認挙動**。`auto` / `prompt` / `writes` / `approve` の4値。**`writes` は「read-only と宣言されていないツールだけプロンプトを出す」** という意味で、MCP の `readOnlyHint` に依存する |
+| `tools.<name>.approval_mode` | なし | **2027-01-01 巡回で新規収載。ツール単位の承認挙動の上書き**（上記4値） |
+| `startup_readiness` | なし | **2027-01-01 巡回で新規収載。`"catalog"` を設定すると、有効なツールカタログのキャッシュがあれば起動要件を満たしたと見なす**（オプションの stdio サーバーの遅延起動に関係）。**ツール呼び出し自体は生きた接続を必要とする**点に注意 |
+
+> **【2027-01-01 巡回で新規収載。承認の粒度は4層あり、Claude の `permissions` に構造が対応する】** Codex の承認挙動は **①全体既定（`apps._default.default_tools_approval_mode`）→ ②アプリ／サーバー単位（`apps.<id>` / `mcp_servers.<id>` / `plugins.<plugin>.mcp_servers.<server>` の `default_tools_approval_mode`）→ ③ツール単位（`tools.<name>.approval_mode`）** の順に細かくなる。さらに **MCP のヒントに基づく一括制御**として `destructive_enabled`（`destructive_hint = true` のツールを許可／拒否）と `open_world_enabled`（`open_world_hint = true` のツール）があり、`_default` とアプリ単位の両方に書ける。
+>
+> **ハーネス設計への含意**: **Claude Code の `permissions.allow` / `deny` に構造が対応するのはこちら**であって、`sandbox_mode` ではない。とくに `mcp__<server>__<tool>` 単位で `deny` を書く Claude 側の運用は、Codex では **②＋③の組み合わせ**に写る。`writes` モードは Claude 側に直接の対応物がなく、**サーバーが `readOnlyHint` を正しく付けているかに安全性が依存する**ため、信頼できないサーバーに対して `writes` を既定にしないこと。
 
 > **サーバー名の使用可能文字（0.152.0+）**: `mcp_servers.<サーバー名>` の名前に `:` `@` `/` `.` を使えるようになり、`@scope/pkg` のようなパッケージ形式の名前を CLI コマンド・認証まわり全体で扱える。
 

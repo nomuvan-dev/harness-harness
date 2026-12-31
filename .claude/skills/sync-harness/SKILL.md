@@ -37,7 +37,7 @@ Codex対応を追加して（既存Claudeハーネスから）
 - Claude `@import` → Codex AGENTS.mdにインライン展開（`@import`はCodexにない。無理に再現しない）
 - Claude `.claude/rules/` → Codex AGENTS.md内セクション（物理分離はClaude固有の強み）
 - Codex プロファイル → Claude settings.local.json + シェルエイリアス（プロファイルはCodex固有の強み）
-- Codex `shell_environment_policy` → Claude SessionStart Hook（表現は異なるが意図は同じ）
+- Codex `shell_environment_policy` → **Claude `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` ＋ `sandbox.credentials.envVars`**（2027-01-01 巡回で訂正。従来「SessionStart Hook」としていたが、**`env` を設定する SessionStart は「除去」ではなく「設定」なので意図が同じではない**）
 
 ## 処理フロー
 
@@ -61,7 +61,7 @@ Codex対応を追加して（既存Claudeハーネスから）
 |------|------|---------|-----|
 | **shared** | 両方で等価に表現可能 | 自動同期 | Skills（SKILL.md共通）、基本コマンド、ビルド指示 |
 | **claude-native** | Claude固有の価値がある機能 | 変換せずClaude側のみで維持 | .claude/rules/（パススコープ）、@import、auto memory、Agent Teams、17+ Hooks |
-| **codex-native** | Codex固有の価値がある機能 | 変換せずCodex側のみで維持 | プロファイル4種、AGENTS.override.md、shell_environment_policy、ephemeral |
+| **codex-native** | Codex固有の価値がある機能 | 変換せずCodex側のみで維持 | 権限プロファイル（`[permissions.<name>]`）、`.codex/rules/` の `prefix_rule`、AGENTS.override.md、ephemeral。**`shell_environment_policy` と OpenTelemetry は codex-native ではない**（2027-01-01 巡回で訂正。Claude 側に `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` / `sandbox.credentials.envVars` / `OTEL_*` がある）。**`[profiles.*]` の4種は 0.134.0 で廃止されたので挙げない** |
 | **wrapper-required** | 概念は共通だが表現が異なる | 変換ルール適用 | settings.json⇔config.toml、.mcp.json⇔[mcp_servers]、permissions⇔approval_policy |
 
 **ユーザーに提示する情報**:
@@ -80,7 +80,7 @@ Codex対応を追加して（既存Claudeハーネスから）
 
 [codex-native — Codex側のみ維持] 2件
 1. プロファイル safe/dev/verify/ci → Claudeにプロファイルなし
-2. shell_environment_policy → Claude SessionStartで類似機能は可能（提案する？）
+2. shell_environment_policy → **Claude 側に直接の対応物がある**（`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` / `sandbox.credentials.envVars`）。**判定方法が違う**（Claude は変数名＋値の形、Codex は名前パターンのみ）ので、`mapping/claude-to-codex.md` の比較表を見て差分を提示すること
 
 [wrapper-required — 変換ルール適用] 3件
 1. permissions → approval_policy（安全度レベルで抽象化）
@@ -131,7 +131,7 @@ mapping/の変換ルールに厳密に従う:
 - ユーザーがPhase 2で「類似機能を生成する」と判断した場合のみ、ネイティブ代替を生成:
   - Claude rules/ → Codex AGENTS.md内に対応セクション追加
   - Codex プロファイル → Claude settings.local.json + シェルエイリアススクリプト
-  - Codex shell_environment_policy → Claude SessionStart Hook
+  - Codex shell_environment_policy → Claude `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` / `sandbox.credentials.envVars`
 
 ### Phase 4: 整合性検証
 

@@ -370,6 +370,18 @@ args = ["-y", "@playwright/mcp@latest"]
 | IDE連携 (`/ide`) | IDE拡張（設定共有） | Codex は IDE と設定ファイルを共有 |
 | Web検索 | `web_search` 設定 | **2026-12-22 訂正**: Codex は **`disabled` / `cached` / `indexed` / `live` の4段階**（管理側の `allowed_web_search_modes` が許す値も同じ4値。`disabled` は常に許可され、空リストは実質 `disabled` のみ）。従来「3段階」としていたのは誤り |
 | `codex exec`（非対話モード） | Claude は `claude -p` | 両方ともパイプライン実行をサポート |
-| Codex Cloud | Claude にはなし → **Codex 固有** | `codex cloud` でリモートタスク実行 |
-| OpenTelemetry 監視 | Claude にはなし → **Codex 固有** | `[otel]` セクションで設定 |
-| シェル環境ポリシー | Claude にはなし → **Codex 固有** | `[shell_environment_policy]` で環境変数フィルタリング |
+| Codex Cloud | **クラウドセッション／クラウド環境**（claude.ai/code、`/schedule` のクラウドエージェント、Remote Control） | **2027-01-01 巡回で訂正**（従来「Claude にはなし → Codex 固有」としていたが誤り）。Claude Code にもリモート実行の面があり、本 specs の 8 ファイルがクラウドセッションの挙動を扱っている（リポジトリ設定の読み込み範囲が対話セッションと異なる点など）。**ただし同等ではない**: Claude 側のクラウドはセッション単位の実行環境で、`.claude/settings.json` の権限ルール・hooks・`env` が**プロジェクト経由のクラウドスレッドでは適用されない**等の制約がある。「どちらにも無い」ではなく「**制約の形が違う**」として変換すること |
+| OpenTelemetry 監視 | **`OTEL_*` 環境変数群 ＋ `otelHeadersHelper`（管理）** | **2027-01-01 巡回で訂正**（従来「Claude にはなし → Codex 固有」としていたが誤り。**反証は `specs/claude/configuration.md` に 12 件以上の `OTEL_*` キーとして載っており、外部取得は不要だった**）。Claude Code は `OTEL_EXPORTER_OTLP_*` / `OTEL_LOGS_EXPORTER` / `OTEL_LOG_SYSTEM_PROMPTS` / `OTEL_LOG_USER_PROMPTS` / `OTEL_LOG_ASSISTANT_RESPONSES` / `OTEL_LOG_TOOL_NAMES` / `OTEL_LOG_TOOL_DETAILS` / `OTEL_LOG_RAW_API_BODIES` / `OTEL_LOG_MANAGED_SETTINGS` / `OTEL_CONTENT_MAX_LENGTH` 等を持つ。**変換の要点は「有無」ではなく設定面の違い**: Claude は**環境変数**中心（`env` ブロックの OTEL エクスポータ変数は project / local 設定からは効かない）、Codex は**`[otel]` テーブル**中心。Codex 側には `otel.log_guardian_assessments`（自動承認レビューの判断理由を OTLP に出す。既定 `false`、1件 64 KiB 上限、**レビュー理由は機微情報を含みうる**）という Claude 側に対応物のないキーがある |
+| シェル環境ポリシー | **`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` ＋ `sandbox.credentials.envVars`** | **2027-01-01 巡回で訂正**（従来「Claude にはなし → Codex 固有」としていたが誤り。**反証は `specs/claude/configuration.md:843` と `sandbox.credentials.envVars` の行に載っており、外部取得は不要だった**）。**ただし機構の性格が逆なので、そのままの移植はできない** — 下表を参照 |
+
+> **【2027-01-01 巡回で新規収載。サブプロセスへの環境変数の渡し方は、両者で既定の向きが逆】**
+>
+> | 観点 | Claude Code | Codex |
+> |:--|:--|:--|
+> | 既定の挙動 | **素のままでは除去しない。`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` を明示して初めて除去が働く** | **素のままでは除去しない**。`[shell_environment_policy] inherit = "all"`（既定）で全継承し、**`ignore_default_excludes` の既定 `true` が自動フィルタを無効にしている** |
+> | 判定方法 | **変数名 ＊および値の形** で認証情報を認識（`DATABASE_URL` のようにパスワードを含む値も除去。`PIP_INDEX_URL` 等は URL を残してユーザー名・パスワードだけ削る） | **変数名のパターンのみ**（`KEY` / `SECRET` / `TOKEN` を含む名前、および `[shell_environment_policy.filters]` の明示パターン） |
+> | 意図的な例外 | `GITHUB_TOKEN` / `GH_TOKEN` 等は **`gh` を壊さないため残す**（＝ scrub を有効にしても GitHub トークンは subprocess から読める。狭い `permissions` と併用すること）。`HTTP_PROXY` / `HTTPS_PROXY` も URL 内の認証情報ごと残す | 例外の作り方は `filters` の `include`（allowlist）。ただし **include は既に除外された変数を復活させない** |
+> | 粒度の細かい制御 | `sandbox.credentials.envVars`（変数単位に `deny` / `mask`、`injectHosts`、`extract`、`decode: "jwt"` 等） | `filters` のパターン、`set` による明示上書き |
+> | 副作用 | Linux では **Bash subprocess を独立 PID 名前空間で動かす**ため `ps` / `pgrep` / `kill` がホストのプロセスを見られなくなる。Linux / WSL2 では**サンドボックスの既定の認証情報隠蔽が無効化される** | `experimental_use_profile = true` でユーザーのシェルプロファイル経由の実行になる（既定 `false`） |
+>
+> **ハーネス設計上の注意**: **どちらも「何もしなければ機微な環境変数はそのまま子プロセスに渡る」**。Claude 側は `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` を、Codex 側は **`ignore_default_excludes = false`**（名前が二重否定で紛らわしいが、**`false` にして初めて自動除外が働く**）を明示すること。

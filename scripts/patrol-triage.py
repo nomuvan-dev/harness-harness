@@ -279,7 +279,32 @@ def recent(date, corpus_root=None):
 # 方向: codex-to-claude.md の「Claude に〜なし」は specs/claude/ を、
 # claude-to-codex.md の「対応なし」は specs/codex/ を反証の探し先にする。
 BACKTICK_RE = re.compile(r"`([^`]+)`")
-NEGATION_RE = re.compile(r"対応なし|相当なし|機能なし|なし|不可|存在しない")
+# 否定の語彙は claims 側（CLAIM_RE / BARE_NONE_CELL_RE）と**共有する**。
+# 2026-12-29 巡回は「selfcheck 側には最初から裸の「なし」が入っていた」と
+# 記録したが、**それは誤りだった**: 実際の正規表現は `なし\x08`（`\b` の
+# つもりで書かれた**リテラルのバックスペース**）で、**裸の「なし」セルは
+# 一度も一致したことがなかった**（2026-12-25 の導入時から 2027-01-01 まで）。
+# バックスペースは grep / sed の表示に現れないため目視では発見できず、
+# `cell_negates()` を合成行で試す回帰ケースを置いて初めて露見した。
+# **2つの判定器が食い違っていたのではなく、両方が同じ盲点を持っていた。**
+NEGATION_COMPOUND_RE = re.compile(
+    r"対応なし|相当なし|機能なし|設定なし|概念なし|不可|存在しない")
+# セル全体が「なし」、または「（相手）にはなし」で終わる形。
+# 散文中の「制限なしで使える」のような肯定文を拾わないため、
+# **セルの末尾に来ていること**を要求する。
+NEGATION_BARE_RE = re.compile(r"(?:^|[はに、\s])\**なし\**\s*(?:→.*)?$")
+
+
+def cell_negates(cell):
+    """そのセルが「相手側には無い」と言っているか。"""
+    c = cell.strip()
+    if NEGATION_COMPOUND_RE.search(c):
+        return True
+    # 装飾を剥がしてから末尾判定する（**なし** / なし → **Codex 固有** 等）。
+    return bool(NEGATION_BARE_RE.search(re.sub(r"\*\*[^*]*固有\**", "", c).strip()))
+
+
+NEGATION_RE = NEGATION_COMPOUND_RE  # 後方互換（直接参照している箇所のため）
 OPPOSITE_SPECS = {
     "mapping/codex-to-claude.md": "specs/claude",
     "mapping/claude-to-codex.md": "specs/codex",
@@ -310,6 +335,92 @@ def selfcheck_rows():
     return out
 
 
+def is_negation_row(line):
+    """「相手側になし」と否定している表の行か。"""
+    cells = [c.strip() for c in line.strip().strip("|").split("|")]
+    return len(cells) >= 2 and cell_negates(cells[1])
+
+
+def subject_idents(line):
+    """主題セルから照合に使える識別子を返す（negated_ident と同じ判定）。"""
+    cells = [c.strip() for c in line.strip().strip("|").split("|")]
+    if not cells:
+        return []
+    return [i for i in BACKTICK_RE.findall(cells[0])
+            if not PROBE_SKIP.match(i) and len(i) >= 4]
+
+
+def row_unchecked_kind(line, opposite_corpus, same_corpus):
+    """否定行が selfcheck の照合で**検査されないまま落ちる**理由を返す。
+
+    None    = 照合できている（反対側 specs に識別子があり SUSPECT に挙がる）か、
+              そもそも否定行でない
+    "KEY?"      = 主題セルに照合キーが無い（日本語の概念語だけ等）
+    "SAME-SIDE?" = 主題セルの識別子が**自分側**のキーで、反対側 specs に
+              照合キーが存在しない。否定しているのは相手側の能力なのに、
+              照合キーが主題セルに無いので**原理的に当たらない**
+    """
+    if not is_negation_row(line):
+        return None
+    idents = subject_idents(line)
+    if not idents:
+        return "KEY?"
+    if any("`" + i + "`" in opposite_corpus for i in idents):
+        return None            # negated_ident が SUSPECT として拾う
+    if any(i in same_corpus for i in idents):
+        return "SAME-SIDE?"
+    return None                # どちらにも無い = 当面は静観（偽陽性を増やさない）
+
+
+def selfcheck_unchecked_rows():
+    """照合されないまま落ちる否定行を (ファイル, 行番号, 種別, 行) で返す。"""
+    opposite = {d: _specs_corpus(d) for d in set(OPPOSITE_SPECS.values())}
+    same = {"mapping/codex-to-claude.md": _specs_corpus("specs/codex"),
+            "mapping/claude-to-codex.md": _specs_corpus("specs/claude")}
+    out = []
+    for f, specs_dir in OPPOSITE_SPECS.items():
+        if not os.path.exists(f):
+            continue
+        for _subject, ln, line in claim_rows(f):
+            kind = row_unchecked_kind(line, opposite[specs_dir], same[f])
+            if kind:
+                out.append((f, ln, kind, line))
+    return out
+
+
+def selfcheck_keyless_rows():
+    """否定しているのに主題セルから照合キーを取れない行を返す。
+
+    2026-12-29 巡回が「次回の宿題」として残し、2027-01-01 巡回で実際に誤りを
+    産んだ盲点。**主題セルの識別子が A 側のキー（または日本語の概念語）で、
+    否定しているのは B 側の能力**だと、「主題セルの識別子を反対側 specs に
+    照合する」という selfcheck の設計では照合キーがそもそも存在しない。
+    そういう行を negated_ident は None を返して**黙って素通りさせていた**。
+
+    実際に素通りした例（2027-01-01 巡回で訂正）:
+      - `| シェル環境ポリシー | Claude にはなし → **Codex 固有** | ... |`
+        → 実際は Claude に `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` と
+          `sandbox.credentials.envVars` があり、specs/claude に収載済みだった
+      - `| `[features] smart_approvals = false` | **対応なし** |
+         Claude にガーディアンレビュアー概念なし |`
+        → 主題セルの識別子は Codex 側のキーなので specs/claude には無くて当然。
+          実際は Claude の Auto Mode 分類器が相当機能で、同じ mapping の
+          claude-to-codex.md:91 が「分類器のポリシーは Anthropic 側」と
+          *自分で認めていた*（mapping 2ファイル間の自己矛盾）
+
+    0 件一致を「対象が無かった」と見分けられないまま素通りさせないために、
+    **件数を必ず出して人手確認に回す**。recent() の `KEY?` と同じ方針。
+    """
+    out = []
+    for f in OPPOSITE_SPECS:
+        if not os.path.exists(f):
+            continue
+        for _subject, ln, line in claim_rows(f):
+            if is_negation_row(line) and not subject_idents(line):
+                out.append((f, ln, line))
+    return out
+
+
 def negated_ident(line, corpus):
     """「相手側になし」と言っている行のうち、corpus に反証がある識別子を返す。
 
@@ -319,7 +430,7 @@ def negated_ident(line, corpus):
     以上が偽陽性になった。偽陽性だらけの一覧は読まれなくなる。
     """
     cells = [c.strip() for c in line.strip().strip("|").split("|")]
-    if len(cells) < 2 or not NEGATION_RE.search(cells[1]):
+    if len(cells) < 2 or not cell_negates(cells[1]):
         return None
     # 主題セル（第1セル）の識別子だけを使う。備考欄の語は
     # 「代替: ...」の提案なので反証の対象ではない。
@@ -350,6 +461,21 @@ def selfcheck():
           "（specs の記述が「存在しない」と書いている）。"
           "**この判定は『字面が specs にある』までしか見ず、"
           "肯定か否定かを読まない**。")
+
+    unchecked = selfcheck_unchecked_rows()
+    print()
+    print(f"照合されないまま落ちる否定行: {len(unchecked)} 件"
+          "（**機械では判定不能。人手で反対側 specs を読むこと**）")
+    if not unchecked:
+        print("  → 0 件。cell_negates() / subject_idents() が効いているか "
+              "selftest で確かめること。")
+    for f, ln, kind, line in unchecked:
+        print(f"  {kind:11s} {f}:{ln}  {line.strip()[:140]}")
+    print("  → 主題セルが日本語の概念語か、A 側のキーだけを持つ行。"
+          "**selfcheck の照合は原理的に当たらない**ので、"
+          "`claims <主題の語>` を回したうえで反対側 specs を直接読む。"
+          "（2026-12-29 巡回が宿題として残し、2027-01-01 巡回で"
+          "実際に誤り2件を産んだ盲点）")
 
 
 
@@ -620,6 +746,60 @@ def selftest():
           f"-> {'OK' if sok else 'MISS（抽出が壊れている）'} / "
           f"現在の疑い {len(sc)} 件")
     bad += 0 if sok else 1
+
+    # selfcheck(): 主題セルから照合キーを取れない否定行を KEY? として
+    # 必ず表に出せるか（2027-01-01 巡回で追加）。
+    # **この回に実際に素通りした2件の形**で固定する。どちらも「否定している
+    # のに主題セルに反対側のキーが無い」ため、negated_ident は None を返して
+    # 黙って落としていた。合成行で判定関数を直接試す。
+    kl_cases = [
+        # (行, KEY? として挙がるべきか)
+        # 主題セルが日本語の概念語だけ（シェル環境ポリシーの実例）
+        ("| シェル環境ポリシー | Claude にはなし → **Codex 固有** | "
+         "`[shell_environment_policy]` で環境変数フィルタリング |", "KEY?"),
+        # 主題セルの識別子が A 側のキーしか持たない（smart_approvals の実例）
+        ("| `[features] smart_approvals = false` | **対応なし** | "
+         "Claude にガーディアンレビュアー概念なし |", "SAME-SIDE?"),
+        # 主題セルに反対側へ照合できる識別子がある行は KEY? ではない
+        # （従来どおり negated_ident の側で扱う）
+        ("| `/copy` | **対応なし** | 代替: `/export` |", None),
+        # 否定していない行は対象外
+        ("| シェル環境ポリシー | **あり**（同等機能） | 直接対応 |", None),
+    ]
+    klbad = 0
+    # (行, 反対側コーパス, 自分側コーパス, 期待する種別)
+    OPP = "| `/copy` | ピッカー |"
+    SAME = "`[features] smart_approvals = false` を設定する"
+    for line, want in [(l, exp) for l, exp in kl_cases]:
+        got = row_unchecked_kind(line, OPP, SAME)
+        if got != want:
+            klbad += 1
+            print(f"  MISS 未照合判定: want={want} got={got}  {line[:90]}")
+    kl = selfcheck_unchecked_rows()
+    print(f"selfcheck（未照合の否定行）: 回帰ケース {len(kl_cases)} 件 "
+          f"-> {'OK' if klbad == 0 else 'MISS'} / 現在 {len(kl)} 件")
+    bad += klbad
+
+    # cell_negates(): 否定語彙が claims 側と揃っているか（2027-01-01 巡回で追加）。
+    # **裸の「なし」セルが一度も一致していなかった**実例を固定する。原因は
+    # `なし\b` のつもりで混入したリテラルのバックスペース `\x08` で、
+    # grep / sed の表示には現れなかった。
+    assert "\x08" not in NEGATION_COMPOUND_RE.pattern
+    neg_cases = [
+        ("Claude にはなし → **Codex 固有**", True),   # 実際に素通りした形
+        ("**対応なし**", True),
+        ("なし", True),
+        ("**なし**", True),
+        ("制限なしで使える", False),                   # 散文の肯定文は拾わない
+        ("サポート", False),
+    ]
+    nbad2 = sum(1 for c, w in neg_cases if cell_negates(c) != w)
+    for c, w in neg_cases:
+        if cell_negates(c) != w:
+            print(f"  MISS cell_negates: want={w} got={cell_negates(c)}  {c!r}")
+    print(f"cell_negates（否定語彙の共有）: 回帰ケース {len(neg_cases)} 件 "
+          f"-> {'OK' if nbad2 == 0 else 'MISS'}")
+    bad += nbad2
 
     # values(): 値の廃止はキー名での照合に引っかからない（2026-12-28 巡回）。
     vbad, vtot = _values_regression()
