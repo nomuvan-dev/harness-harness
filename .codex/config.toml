@@ -15,7 +15,17 @@ sandbox_mode = "workspace-write"
 # accepted but no longer select a style"）、書いても効かない。2026-12-31 巡回で削除。
 
 [shell_environment_policy]
+# 2027-01-01 巡回で注記を追加（specs/codex/configuration.md §4.3）。
+#   - `inherit = "core"` がここでの主たる防御。既定は "all"（全継承）で、
+#     かつ `ignore_default_excludes` の既定 `true` は KEY/SECRET/TOKEN を含む
+#     名前の変数を **自動除外しない** ため、何も書かなければ素通しになる。
+#   - 下の `exclude` は**レガシーの配列記法**。既存設定として引き続きサポート
+#     されるが、**現行の `[shell_environment_policy.filters]` テーブルと
+#     同一レイヤで併記してはならない**（公式明記）。併記するなら片方に寄せる。
+#   - 適用順は 自動除外 → exclude → set → include allowlist。
+#     `set` は除外の後に走るので、除外した変数を復活させうる。
 inherit = "core"
+ignore_default_excludes = false   # 明示的に自動除外を有効化（多層防御）
 exclude = ["*_SECRET", "*_TOKEN", "*_KEY"]
 
 # --- プロファイルについて ---

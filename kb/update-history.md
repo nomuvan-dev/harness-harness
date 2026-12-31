@@ -1,5 +1,77 @@
 # harness-harness 更新履歴
 
+## 2027-01-01 — 巡回: `selfcheck` の「なし」判定がリテラルのバックスペースで7回分死んでいた／その修理が即座に誤り4件を産出
+
+### 回の規模
+
+追跡 239 URL のうちハッシュが動いたのは **12 件**。**その 12 件すべてが HTML / API ホストの churn**（`noise` が `HTML?` に分類。中身を直接比較してノイズと確定）。**`.md` の実変更は 0 件**（`llms.txt` も3ソースとも同一、索引 449 件に増減なし）。
+
+- **Claude Code**: 新リリースなし（v2.1.358 のまま）。`.md` 実変更ゼロ
+- **Codex**: 安定版 0.180.0 のまま。プレリリースも `alpha.34` で進捗なし。タグ一覧も完全一致。**`.md` 実変更は7回連続でゼロ**
+
+未突合は **51 → 50**（正味 −1。`config-reference.md` と `codex-manual.md` は既に `true` だったため、実際に読んだ3ページのうち新たに落ちたのは `config-sample.md` の1件）。新規追加は**ゼロ**（規則10を満たす）。Phase 3.5 は `last_patrol: 2026-12-27` が5日以内のためスキップ。
+
+### Phase 0: 検算 — PASS（8機構すべて）
+
+### Phase 0.5: 前回収載 27 行の再読 — `GONE` 0 件 / `KEY?` 4 件
+
+`KEY?` の4件はいずれも**節見出し**（「2.3 プロファイルによる使い分け」等）で、実質の主張は隣接する `OK` 行が担保していた。前回の最重要事実（`[profiles.*]` の廃止）は `configuration.md:619` / `:631` で健在。
+
+### この回の最大の発見 — **判定器の正規表現に、表示されない制御文字が埋まっていた**
+
+`selfcheck` の `NEGATION_RE` は、ソース上は `r"対応なし|相当なし|機能なし|なし|不可|存在しない"` に見える。**実際のパターンは `なし\x08` で、`\b`（単語境界）のつもりで書かれたものがリテラルのバックスペース文字として埋まっていた。** その結果、**裸の「なし」セルは一度も一致したことがなく**、`selfcheck` は 2026-12-25 の導入から 2027-01-01 まで**7回の巡回にわたって半分死んだまま動いていた**。
+
+**なぜ7回も気づかなかったか**: バックスペースは `grep` / `sed` / エディタの表示に現れない。**目視では発見不可能**で、`selftest` も「現在の疑い 5 件」という*それらしい件数*を返し続けていた（2026-12-31 が「それらしい件数が返ったときが最も危ない」と書いたことの、文字どおりの再現）。発見できたのは、**`cell_negates()` を合成行で試す回帰ケースを書いた瞬間に MISS が出た**から——**2026-12-25 に確立した「回帰ケースは live データではなく合成行で判定関数を試す」が、ここで効いた**。
+
+**さらに重いのは、2026-12-29 の診断が誤りだったと判明したこと**: その回は「`claims` は裸の『なし』を知らなかったが、**`selfcheck` 側の `NEGATION_RE` には最初から裸の「なし」が入っていた**」と記録し、**2つの判定器が食い違っていたと結論した**。実際は**両方とも同じ盲点を持っていた**。**「片方は正しかった」という安心が、正しいはずの側を検算する動機を消した。** 対策として否定語彙を `cell_negates()` に一本化し、`NEGATION_COMPOUND_RE` に `\x08` が混入していないことを `selftest` で表明（`assert`）するようにした。
+
+### 2026-12-29 の宿題（selfcheck の構造的盲点）を実装し、即座に誤り4件が出た
+
+2026-12-29 は「**主題セルの識別子が A 側のキーなのに、否定しているのは B 側の能力**だと、照合キーがそもそも主題セルになく、この行型は原理的に検査できない」と書いて次回に残していた。今回これを実装した。
+
+- **`KEY?`** — 主題セルに照合キーが無い（日本語の概念語だけ）
+- **`SAME-SIDE?`** — 主題セルの識別子が**自分側**のキーで、反対側 specs には無い
+
+従来 `negated_ident` はこれらに `None` を返して**黙って落としていた**。可視化したところ **40 件**が挙がり、**そのうち4件が誤りだった**。**4件とも反証は自リポジトリの `specs/` 内にあり、外部取得は一切不要だった**（2026-12-20 の「Web 検索は Claude 側になし」と同じ構図の、通算7例目）。
+
+| 誤り | 実際 | 反証の在処 |
+|:--|:--|:--|
+| 「シェル環境ポリシーは Claude にはなし → Codex 固有」（2ファイル） | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` と `sandbox.credentials.envVars` がある | `specs/claude/configuration.md:843` ほか |
+| 「OpenTelemetry 監視は Claude にはなし → Codex 固有」 | `OTEL_*` が 12 キー以上 ＋ `otelHeadersHelper` | `specs/claude/configuration.md` |
+| 「Codex Cloud は Claude にはなし」 | クラウドセッション／クラウド環境がある（**制約の形が違うだけ**） | `specs/claude/` 8 ファイル |
+| 「Claude にガーディアンレビュアー概念なし」＋ **キー名 `smart_approvals` が死んでいた** | Auto Mode のサーバーサイド分類器（`soft_deny` / `hard_deny`）。現行キーは `features.guardian_approval` | `specs/claude/configuration.md:244` ほか／**同じ mapping の `claude-to-codex.md:91` が「分類器のポリシーは Anthropic 側」と自分で認めており、2ファイル間で自己矛盾していた** |
+
+### Phase 2: 収載した新事実（すべて Codex 側）
+
+1. **【既定が素通し】`ignore_default_excludes` の既定は `true`** ＝ `KEY` / `SECRET` / `TOKEN` を名前に含む変数を**自動除去しない**（`false` にして初めて働く二重否定の命名）。`inherit` の既定も `all`。**何も書かなければ API キー類はシェルコマンドから読める。** 公式3箇所が同じ向きを明記。適用順は 自動除外 → `exclude` → `set` → `include` allowlist で、**`set` は除外の後に走るため除外済みの変数を復活させうる**
+2. **旧 `exclude` / `include_only` 配列と現行 `[shell_environment_policy.filters]` を同一レイヤで併記してはならない**（旧配列自体は既存設定向けに引き続きサポート＝**移行必須ではなく併記禁止**）。**`specs` §4.3 は旧配列だけを現役の記法として例示していた**——2026-12-31 の `[profiles]` と同じ「正しい注記と古い例示の同居」の再発
+3. **`workspace-write` は既定で `/tmp` と `$TMPDIR` に書ける**（`exclude_slash_tmp` / `exclude_tmpdir_env_var` とも既定 `false`）。`writable_roots` も収載
+4. **MCP / アプリのツール承認は4層＋ヒント制御**: `default_tools_approval_mode`（`auto` / `prompt` / `writes` / `approve`）を全体既定→アプリ／サーバー単位→ツール単位で上書き。**`writes` は「read-only と宣言されていないツールだけ尋ねる」ので `readOnlyHint` の正しさに安全性が依存する**。`destructive_enabled` / `open_world_enabled` がヒント付きツールを一括制御。**Claude の `permissions.allow` / `deny` に構造が対応するのはここ**。`startup_readiness = "catalog"` と `tools.<name>.output_token_limit` の配置も確定
+5. **`features.guardian_approval`** ほかガーディアン系3キー（上表参照）
+
+### 前回の訂正が4箇所に残っていた — **`claims` は `mapping/` しか見ない**
+
+2026-12-31 が `[profiles.*]` の廃止を訂正した際、**ハーネスを生成する側のスキルに残った指示を消し忘れていた**。
+
+- `.claude/skills/create-harness/SKILL.md:163` — 「.codex/config.toml: **プロファイル4種（safe/author/review/ci）**」。**新規ハーネスを作るたびに、前回発見した沈黙する権限昇格を再生産する指示だった**
+- 同 `:119`、`.claude/skills/sync-harness/SKILL.md:64`、`docs/conventions.md:76` — `--profile author` 等
+
+前回は自己評価で「`grep` でなく `claims` を回せ」と反省したが、**`claims` を回しても今回は見つからなかった**——**`claims` は `mapping/*.md` しか走査しない**。訂正の対象面は specs / docs / skills / templates / 自分の設定ファイルに広がっており、**機構の射程が訂正の射程より狭い**。これが次回への申し送り。
+
+### 更新したファイル
+
+- `scripts/patrol-triage.py` — **`NEGATION_RE` のバックスペース混入を修正**し否定語彙を `cell_negates()` に一本化、**`SAME-SIDE?` / `KEY?` の分類を追加**（回帰ケース 10 件追加、合計9機構）
+- `specs/codex/configuration.md` — §4.3 シェル環境ポリシーを全面改訂、`[sandbox_workspace_write]` に `exclude_*` / `writable_roots`、`workspace-write` の既定書込先、`smart_approvals` → `guardian_approval`
+- `specs/codex/mcp.md` — ツール承認4層とヒント制御、`startup_readiness`、`output_token_limit` の配置確定
+- `mapping/claude-to-codex.md` — Codex Cloud / OpenTelemetry / シェル環境ポリシーの3行を訂正し、**環境変数の渡し方の比較表を新設**
+- `mapping/codex-to-claude.md` — §12.3 を全面改訂、ガーディアン行を訂正
+- `.claude/skills/create-harness/SKILL.md`, `.claude/skills/sync-harness/SKILL.md`, `docs/conventions.md` — 死んだプロファイル記法の指示を削除
+- `.codex/config.toml` — `ignore_default_excludes = false` を明示（多層防御）＋記法の制約を注記
+- `specs/claude/changelog.md`, `specs/codex/changelog.md` — この回の記録
+
+---
+
+
 ## 2026-12-31 — 巡回の自己評価
 
 ### 機能したもの

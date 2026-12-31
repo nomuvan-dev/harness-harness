@@ -88,7 +88,7 @@ max_bytes = 1048576       # 最大サイズ（バイト）、超過時は自動�
 ```toml
 [features]
 shell_snapshot = true                    # コマンド実行の高速化
-smart_approvals = false                  # ガーディアンレビュアー経由の承認
+guardian_approval = false                # ガーディアン（自動承認レビュー）の可否。**2027-01-01 巡回で訂正: 従来ここに書いていた `smart_approvals` は現行の公式本文 239 ページ全文に1件も存在しない死んだキー名**（`guardian` 自体は 10 ページで健在なので、概念ではなくキー名が変わった）。管理側で可否をピン留めする用途。関連: `[auto_review].policy` / `guardian_policy_config`（管理 Markdown。ローカルの `[auto_review].policy` より優先）/ `otel.log_guardian_assessments`（既定 `false`。**レビューの判断理由は機微情報を含みうるため既定で出さない**。1件 64 KiB 上限）
 multi_agent = true                       # サブエージェント機能（0.168.0+ で明示設定に警告。無効化は `agents.enabled` へ移行）
 tui_workspace = false                    # terminal workspace（0.168.0+ opt-in。メインチャット横のサイド会話。0.169.0 で複数サイドチャットタブ対応）
 image_generation_animation = false       # アニメGIF生成・編集（0.168.0+ opt-in。フレーム数・タイミング制御）
@@ -700,17 +700,33 @@ codex -p autonomous "テストを全部実行して修正して"
 
 > **「公式一覧にない」＝「バイナリが読まない」ではない。** 環境変数リファレンス自身が「内部開発用・テスト用の変数は載せない」と断っているため、これらが今も動く可能性は残る。**しかし公式が安定した公開インターフェースとして保証していない以上、ハーネスはこれらに依存してはならない。** この格下げは「削除された」という主張ではなく、**依存禁止の表明**である（2026-12-23 巡回以来の「収載済みラベルは保証ではない」の系）。
 
-### 4.3 シェル環境ポリシー
+### 4.3 シェル環境ポリシー（**2027-01-01 巡回で全面改訂。既定が「素通し」であることと、現行の記法が抜けていた**）
 
 サブプロセスに渡す環境変数を制御する。
 
+> **【最重要。既定では機微な環境変数がそのまま子プロセスに渡る】`ignore_default_excludes` の既定は `true`** で、これは **`KEY` / `SECRET` / `TOKEN` を名前に含む変数を Codex が自動的に除去「しない」** ことを意味する。**`false` にして初めて自動除外が働く**（名前が二重否定で紛らわしく、既定値の向きを読み違えやすい）。`inherit` の既定も **`all`**（全継承）なので、**何も書かなければ API キー類はシェルコマンドから読める**。公式本文（`codex-manual.md` の2箇所と `config-sample.md`）が揃って同じ向きを明記している。
+
 ```toml
 [shell_environment_policy]
-inherit = "core"             # "none" / "core"
-include_only = ["PATH", "HOME", "LANG"]
-exclude = ["SECRET_*"]       # glob パターン対応
-set = { NODE_ENV = "development" }
+inherit = "all"                  # "all"（既定）/ "core" / "none"
+ignore_default_excludes = false  # ★ false にして初めて KEY/SECRET/TOKEN の自動除外が働く
+set = { NODE_ENV = "development" }   # 明示上書き。include フィルタで消えることはある
+experimental_use_profile = false     # ユーザーのシェルプロファイル経由で実行（既定 false）
+
+# 現行の記法。大文字小文字を区別しないパターン。
+[shell_environment_policy.filters]
+"AWS_*" = "exclude"
+"AZURE_*" = "exclude"
+"PATH" = "include"               # include を1つでも書くと allowlist になる
 ```
+
+**適用順**: ①自動除外（`ignore_default_excludes = false` のとき）→ ②`filters` の `exclude` → ③`set` の値 → ④`include` の allowlist。**`set` は除外の後に走るので、いったん除外された変数を復活させられる**（公式: "Because `set` runs after exclusions, it can restore an excluded variable"）。**ただし `include` の allowlist はその復活させた値をさらに取り除ける。** 一方で **`include` 自身は、既に除外された変数を復活させない。** `filters` のキーは設定レイヤ間で大文字小文字を無視してマージされる。
+
+> **`set` で機微な値を入れている場合は、`exclude` で守ったつもりでも `set` が上書きして渡しうる**点に注意（除外 → `set` の順なので）。
+
+> **【記法が2系統あり、混ぜてはならない】** 旧来の **`exclude` / `include_only` の配列**（本 specs が長らく例示していた形）と、現行の **`[shell_environment_policy.filters]` テーブル**は別系統で、公式は **"Don't combine filters with legacy `exclude` or `include_only` arrays in the same configuration layer"** と明記している。**同一レイヤで併記しないこと。** なお**旧配列は「既存設定のために引き続きサポートされる」**（"remain supported for existing configurations"）ので、配列だけで書かれた既存のハーネスは壊れていない——**移行が必須なのではなく、併記が禁止**である。 これは 2026-12-31 巡回で判明した `default_permissions` と `sandbox_mode` の排他、`[profiles.*]` の廃止と**同じ形の罠**（＝「正しい注記」と「古い例示」が同居する）なので、**ハーネスはどちらの系を使うかを1つ決める**。
+
+**Claude Code 側の対応物**: `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` と `sandbox.credentials.envVars`。**判定方法が違う**（Claude は変数名＋値の形、Codex は名前パターンのみ）ため単純な置換はできない。詳細は `mapping/claude-to-codex.md` の「シェル環境ポリシー」行の比較表を参照。
 
 ---
 
@@ -723,7 +739,7 @@ Codex CLI は **OS レベルのサンドボックス** と **承認ポリシー*
 | モード | ファイルシステム | ネットワーク |
 |--------|-----------------|-------------|
 | `read-only` | 読み取りのみ | 無効 |
-| `workspace-write` | CWD + `/tmp` に書き込み可。`.git`, `.agents/`, `.codex/` は読み取り専用のまま保護 | デフォルト無効 |
+| `workspace-write` | CWD + `/tmp` + **`$TMPDIR`** に書き込み可。`.git`, `.agents/`, `.codex/` は読み取り専用のまま保護 | デフォルト無効 |
 | `danger-full-access` | 制限なし | 制限なし |
 
 OS ごとの実装:
@@ -744,12 +760,19 @@ OS ごとの実装:
 >    ```
 > 3. **最後の手段**として `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` で制限自体を外す。**ホスト全体の防御を下げるので、ハーネスの標準手順には入れないこと**
 
-ネットワークアクセスを選択的に有効化:
+`[sandbox_workspace_write]` の主なキー（**2027-01-01 巡回で `exclude_*` / `writable_roots` を収載**）:
 
 ```toml
 [sandbox_workspace_write]
-network_access = true
+network_access = false          # 送信ネットワークのオプトイン（既定 false）
+writable_roots = ["/Users/YOU/.pyenv/shims"]   # 追加で書き込みを許すパス
+exclude_tmpdir_env_var = false  # 既定 false = $TMPDIR は書き込み可のまま
+exclude_slash_tmp = false       # 既定 false = /tmp は書き込み可のまま
 ```
+
+> **【ハーネス設計上の注意】`exclude_tmpdir_env_var` と `exclude_slash_tmp` はどちらも既定 `false`**、すなわち **`workspace-write` は既定で `/tmp` と `$TMPDIR` への書き込みを許す**。「ワークスペースだけに書ける」という素朴な読み方は正しくない。**エージェントが `/tmp` にスクリプトを置いてから実行する経路は既定で通る**ため、ワークスペース外への書き込みを本当に塞ぐなら両方を `true` にすること。
+>
+> なお本節はレガシー系（`sandbox_mode` ＋ `[sandbox_workspace_write]`）の説明である。**権限プロファイル（`default_permissions` ＋ `[permissions.<name>]`）と併用してはならない**（§5.3 を参照）。
 
 ### 5.2 承認ポリシー (`approval_policy`)
 

@@ -323,7 +323,7 @@ args = ["-y", "@playwright/mcp@latest"]
 | Codex CLI | Claude Code | 備考 |
 |:--|:--|:--|
 | `[features] shell_snapshot = true` | **対応なし** | Claude にシェルスナップショット概念なし |
-| `[features] smart_approvals = false` | **対応なし** | Claude にガーディアンレビュアー概念なし |
+| ~~`[features] smart_approvals = false`~~ → **`[features] guardian_approval`** | **`autoMode` の分類器**（`allow` / `soft_deny` / `hard_deny`、`autoMode.classifyAllShell`、`useAutoModeDuringPlan`） | **2027-01-01 巡回で2点とも訂正**。①**キー名が死んでいた**: `smart_approvals` は追跡中の公式 239 ページ全文に**1件も存在しない**（対照として `guardian` は 10 ページで一致するので、概念は健在でキー名だけが変わっている）。現行は **`features.guardian_approval`**（管理側で Guardian 承認の可否をピン留め）、ポリシー本文は `[auto_review].policy` / `guardian_policy_config`（管理）、監査は `otel.log_guardian_assessments`。②**「Claude にガーディアンレビュアー概念なし」は誤り**: Claude Code の Auto Mode は**サーバーサイド分類器がシェルコマンドをレビュー**し、`soft_deny` / `hard_deny` で拒否できる（`hard_deny` はユーザー意図や allow 例外に関わらず無条件ブロック）。**同じ mapping の `claude-to-codex.md:91` が「分類器のポリシーは Anthropic 側。ユーザーは変更不可」と自分で認めており、2ファイル間で自己矛盾していた**。**変換上の本質的な差は「有無」ではなく「判断基準を差し替えられるか」**で、そこは Codex 側の強み（Markdown でポリシーを置換可能）という `claude-to-codex.md:91` の記述が正しい |
 | `[features] multi_agent = true` | デフォルト有効 | Claude はサブエージェントがデフォルト利用可能 |
 | `web_search`（トップレベル・文字列。**旧 `[features] web_search` は非推奨**） | **`WebSearch` ツール** | **2026-12-22 訂正（従来「対応なし。Claude Code に Web 検索機能なし」としていたが誤り）**: Claude Code には `WebSearch` / `WebFetch` ツールがあり、`specs/claude/tools.md` に3箇所書かれていた＝**自リポジトリ内で矛盾していた**。**2026-12-20 巡回で `shared-concepts.md` §Web 検索の同じ誤りを訂正したが、本ファイルの行が取り残されていた**。権限制御は裸の `WebSearch`（specifier 不可）と `WebFetch(domain:...)`。Bedrock では `WebSearch` 非対応 |
 | `[features] codex_hooks = true` | デフォルト有効 | Claude は Hooks がデフォルト利用可能。有効化フラグ不要 |
@@ -355,10 +355,15 @@ Codex の `[otel]` セクションで設定可能な監視機能。Claude Code �
 
 ### 12.3 シェル環境ポリシー
 
-Codex の `[shell_environment_policy]` はサブプロセスの環境変数を制御する。Claude Code には対応なし。
+Codex の `[shell_environment_policy]` はサブプロセスの環境変数を制御する。**2027-01-01 巡回で訂正: 「Claude Code には対応なし」は誤りだった**（反証は `specs/claude/configuration.md:843` と `sandbox.credentials.envVars` の行にあり、**外部取得は不要だった**）。Claude Code 側の対応物は次の2つ。
 
-代替策:
-- `settings.json` の `env` キーで環境変数を設定
+- **`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`** — Bash ツール・hooks・stdio MCP サーバーの環境から認証情報を除去する。**変数名だけでなく値の形でも**認証情報を判定し、`DATABASE_URL` のようにパスワードを含む値も落とす。**`GITHUB_TOKEN` / `GH_TOKEN` 等は `gh` を壊さないため意図的に残る**点に注意（残したくなければ `sandbox.credentials` の `deny` を使う）。Linux では Bash subprocess を独立 PID 名前空間で動かす副作用があり、`ps` / `pgrep` / `kill` がホストのプロセスを見られなくなる
+- **`sandbox.credentials.envVars`** — 変数単位に `deny` / `mask` を指定する細粒度の制御（`injectHosts` / `extract` / `decode: "jwt"` 等）
+
+**両者は性格が逆なので、そのまま移植してはならない**: Codex は**変数名のパターン**で落とす仕組み（`[shell_environment_policy.filters]`）で、**既定では自動フィルタが無効**（`ignore_default_excludes` の既定が `true` で、`KEY` / `SECRET` / `TOKEN` を含む名前を**除去しない**。`false` にして初めて自動除外が働く）。変換表は `mapping/claude-to-codex.md` の「シェル環境ポリシー」行の比較表を参照。
+
+補助的な代替策:
+- `settings.json` の `env` キーで環境変数を設定（**値の除去ではなく設定**なので `[shell_environment_policy] set` 相当）
 - Hooks の `SessionStart` でシェル環境をカスタマイズ
 
 ### 12.4 応答スタイル（personality）

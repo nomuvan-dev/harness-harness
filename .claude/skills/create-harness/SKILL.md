@@ -116,7 +116,7 @@ worktreeを作成し、Phase 1.5の全解析結果を反映してハーネスを
   - mainは司令塔。日常の編集作業はworktreeで行う
   - 複数ファイル変更はfeatureブランチ→PR→マージ。軽微な修正のみmain直接push
   - Claude Code: EnterWorktreeで作業→完了→PR→マージ→ExitWorktree
-  - Codex: 外側でworktree作成→`codex exec --cd <worktree> --profile author`→完了→PR→worktree削除
+  - Codex: 外側でworktree作成→`codex exec --cd <worktree>`→完了→PR→worktree削除（**`--profile` はユーザーの `~/.codex/<name>.config.toml` がある場合のみ。プロジェクト設定のほうが強いため、リポジトリ側の `.codex/config.toml` が同じキーを持つと効かない**）
   - 1タスク1worktree。worktreeパスは`../<repo>-wt-<branch-short>/`
   - 詳細はdocs/conventions.mdに委譲（8-12行の要約のみCLAUDE.md/AGENTS.mdに記載）
 
@@ -160,7 +160,8 @@ docs/harness-sources.md を生成。どの知見がどこから来たかを記�
 
 mapping/claude-to-codex.mdの変換ルールに従い、以下を生成:
 - AGENTS.md: CLAUDE.mdからの変換。Codex固有セクション追加
-- .codex/config.toml: プロファイル4種（safe/author/review/ci）、shell_environment_policy
+- .codex/config.toml: `shell_environment_policy`（**`inherit = "core"` を基本に。既定の `all` ＋ `ignore_default_excludes = true` では `KEY` / `SECRET` / `TOKEN` を含む変数がそのまま子プロセスに渡る**）
+  - **プロファイルを `.codex/config.toml` に書いてはならない**（2026-12-31 / 2027-01-01 巡回）。`[profiles.<name>]` テーブルは 0.134.0 以降読まれず、`profiles` はプロジェクトローカルの無視キーでもある。**書いても起動時警告だけで黙って無視され、`--profile safe` が read-only にならない**（沈黙する権限昇格）。運用モードを分けるなら各自の `~/.codex/<name>.config.toml`、リポジトリ側で強制するなら権限プロファイル（`default_permissions` ＋ `[permissions.<name>]`）か `.codex/rules/` の `prefix_rule`
 - .agents/skills/: .claude/skills/のコピー（ディレクトリ名変更のみ。SKILL.mdは共通フォーマット）
 
 変換時の注意:
