@@ -222,7 +222,7 @@ Claude では以下の追加機能が利用可能:
 | `/copy` | **`/copy`（＋ `copyFullResponse` 設定）** | **2026-12-25 巡回で訂正（従来「対応なし」としていたが誤り）**: Claude Code にも `/copy` があり、既定はコードブロックのインタラクティブピッカー（`w` キーでファイル直接書き出し）。**`copyFullResponse: true`（2026-09-30 リファレンス収載）でピッカーを介さず常に応答全文コピーになる**。サンドボックス内からは `pbcopy` / `xclip` / `wl-copy` がシステムクリップボードに届かないことがあり、その場合に `/copy` が案内される。**反証は `specs/claude/configuration.md` に書かれており、外部取得なしで気づけたはずの誤り**（2026-12-20 の「Web 検索」と同型） |
 | `/mention <path>` | `@file` 構文 | Claude は `@` でファイル参照 |
 | `/permissions` | `/permissions` | 同等 |
-| `/sandbox-add-read-dir` | **対応なし** | Claude に動的サンドボックスディレクトリ追加なし |
+| `/sandbox-add-read-dir` | **`/add-dir`（部分対応）** | **2027-01-02 巡回で訂正（従来「対応なし。Claude に動的サンドボックスディレクトリ追加なし」としていたが誤り）**: Claude Code はセッション中に `/add-dir` でワーキングディレクトリを追加でき、**追加したディレクトリはサンドボックス既定の書き込み可能パスにも含まれる**（`specs/claude/configuration.md` の `permissions.additionalDirectories` の項に明記）。差異は**粒度**で、Codex 側は「読み取り専用で追加」「Windows サンドボックス向け」なのに対し、Claude 側は読み書き両方のワーキングディレクトリとして追加される（読み取りだけ与える手段はない） |
 | `/resume` | `/resume` | 同等 |
 | `/fork` | `/branch` (`/fork`) | 同等 |
 | `/new` | `/clear` (`/new`) | 同等 |
@@ -230,11 +230,11 @@ Claude では以下の追加機能が利用可能:
 | `/compact` | `/compact` | 同等 |
 | `/status` | `/status`, `/cost`, `/context` | Claude は情報を複数コマンドに分散 |
 | `/debug-config` | `/config` | Claude は設定表示、Codex は診断出力 |
-| `/ps` | **対応なし** | 代替: サブエージェントは `/agents` で管理 |
+| `/ps` | **`/tasks`（実行中の一覧・停止）** | **2027-01-02 巡回で訂正（従来「対応なし。代替: サブエージェントは `/agents` で管理」としていたが、`/agents` は定義の管理であって実行中プロセスの一覧ではない）**: Claude Code の `/tasks` がバックグラウンドシェル・Monitor・MCP タスク・サブエージェント・ワークフロー・スケジュールタスク・`/loop` wakeup・goal・会話のフォークを一覧し、`x` で停止できる（`specs/claude/` に多数収載）。**定義の管理は `/agents`、実行中の管理は `/tasks`** |
 | `/mcp` | `/mcp` | 同等 |
 | `/statusline` | **`/statusline`（同名）** | **2026-12-25 巡回で訂正（従来「対応なし。Claude に動的ステータスライン設定なし」としていたが誤り）**: Claude Code にも `/statusline` があり、**自然言語の指示を受け付けて**ステータスラインを構成する（引数なしならシェルプロンプトから自動構成）。専用の `statusline-setup` サブエージェントが担当する。`specs/claude/skills-and-commands.md` にも以前から収載済みで、**自リポジトリ内で矛盾していた** |
 | `/agent` | `/agents` | 同等（名称が微妙に異なる） |
-| `/apps` | **対応なし** | Claude にアプリ/コネクタ概念なし |
+| `/apps` | **`/mcp`（コネクタ一覧・接続管理）** | **2027-01-02 巡回で訂正（従来「対応なし。Claude にアプリ/コネクタ概念なし」としていたが誤り）**: Claude Code にも claude.ai コネクタの概念があり、`/mcp` がコネクタを含むサーバーを一覧して接続・サインイン・無効化を扱う（`specs/claude/mcp.md` に「claude.ai コネクタ」が 10 箇所以上。追加は [claude.ai/customize/connectors](https://claude.ai/customize/connectors)、`claude mcp add` 経由の Anthropic ホスト型コネクタはローカル OAuth 非対応）。**ただしプロンプトへの挿入という UI は Claude 側にない**ので、対応するのは「閲覧・管理」の側面のみ |
 | `/init` | `/init` | Codex は AGENTS.md 生成、Claude は CLAUDE.md 生成 |
 | `/feedback` | **`/bug`（エイリアス `/share`）** | **2026-12-25 巡回で限定（従来「対応なし。Claude にフィードバック送信機能なし」としていたが言い過ぎ）**: 2026-12-07 に削除されたのは **`SendFeedback` ツールとドラフトカード / ドラフトキュー**（および `feedbackDrafts` / `CLAUDE_CODE_SEND_FEEDBACK`）であって、**ユーザー起点のフィードバック送信そのものは `/bug` として残っている**（送信履歴の範囲を選択し同意画面で確認してから送信。v2.1.212 より前は `/feedback` という名前でもあった）。`EndConversation` 後にロックされたセッションでも `/feedback` は使える数少ないコマンドの1つとして挙がっている。**「機能が削除された」と「その機能の自動化系だけが削除された」を混同していた** |
 | `/experimental` | **対応なし** | Claude は機能フラグを設定ファイルで管理 |
@@ -264,9 +264,9 @@ Claude では以下の追加機能が利用可能:
 | `codex mcp add` | `claude mcp add` | ほぼ同等 |
 | `codex mcp add --url <URL>` | `claude mcp add --transport http <name> <URL>` | HTTP サーバー追加の構文が異なる |
 | `bearer_token_env_var` | `--header "Authorization: Bearer ..."` | 認証方法が異なる |
-| `enabled_tools` / `disabled_tools` | **対応なし** | Claude はサーバー単位の有効/無効のみ |
+| `enabled_tools` / `disabled_tools` | **`permissions.deny` / `ask` のツール単位ルール、`--allowedTools` / `--disallowedTools`、サブエージェントの `tools` / `disallowedTools`** | **2027-01-02 巡回で訂正（従来「対応なし。Claude はサーバー単位の有効/無効のみ」としていたが誤り）**: Claude 側もツール単位で絞れる。**ただし口が違う**——Codex はサーバー設定エントリ内のホワイトリスト / ブラックリスト、Claude は**権限ルール**（`mcp__<server>__<tool>`。v2.1.352+ は `mcp__<server>__<tool>(param:value)` でパラメータ単位まで。`specs/claude/configuration.md` の `permissions.deny` 参照）。**「サーバー設定で無効化する」のと「権限ルールで拒否する」のはモデルへの見え方が違う**点に注意（deny ルールのツールはカタログには載る） |
 | `startup_timeout_sec` | `MCP_TIMEOUT` 環境変数 | Claude は環境変数で制御 |
-| `tool_timeout_sec` | **対応なし** | Claude にツール個別タイムアウトなし |
+| `tool_timeout_sec` | **サーバーエントリの `timeout`（ミリ秒、1000 以上）／ `MCP_TOOL_TIMEOUT`（サーバー横断）／ `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`（アイドル）** | **2027-01-02 巡回で訂正（従来「対応なし。Claude にツール個別タイムアウトなし」としていたが誤り）**: 公式 `mcp` ページの "Time limits on MCP tool calls" 節に3層が明記されている（`specs/claude/mcp.md`「MCP ツール呼び出しの時間制限」に今回収載）。粒度は**サーバー単位**までで、Codex も `tool_timeout_sec` はサーバー単位なので**直接対応**。注意点は既定値で、**`MCP_TOOL_TIMEOUT` 未設定なら約 28 時間**（Codex の既定 60 秒とは桁が違う） |
 | `required = true` | **対応なし** | Claude にサーバー必須指定なし |
 | `codex mcp-server` | **対応なし** | 0.149.1 で非推奨（→ `codex app-server`）。Claude 自体を MCP サーバーにする機能もなし |
 | `codex mcp login` | `/mcp` で OAuth フロー | Claude は対話 UI 経由 |

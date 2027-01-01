@@ -1,5 +1,51 @@
 # harness-harness 更新履歴
 
+## 2027-01-02 — 公式ドキュメント巡回
+
+### 検出した変更
+
+- **Claude Code: 新リリースなし**（v2.1.358 / 2026-12-24 のまま）。追跡 239 URL 中ハッシュが動いたのは 21 件で、**16 件が HTML / API ホストの churn、3 件が画像 CDN のビルドハッシュのみ、実変更は `.md` 2 件**
+- **Codex CLI: 安定版 0.180.0 のまま**。プレリリースも 0.181.0-alpha.34 で進捗なし。**`.md` の実変更は 8 回連続のゼロ**
+- 索引 449 件に増減なし。未追跡 236 件は `excluded` 差引後 0 件（吸収内訳を確認し、設計中核ページの飲み込みなし）
+- **Phase 3.5（スキルエコシステム巡回）はスキップ**（`kb/skills/_index.md` の `last_patrol` が 2026-12-27 で7日以内）
+
+### 今回の実変更（公式 2 件）
+
+- **`server-managed-settings.md`**: claude.ai の managed settings エディタの「スキーマエラー」節が全面改稿。保存ボタンのラベルが **`Update with errors` / `Add with errors` → `Save with errors` 1本**に、判断条件が明文化
+- **`errors.md`**: `Errors detected in schema.` のエラー行が一覧に追加（上記への誘導）
+
+### 未突合在庫の消化（50 → 45 件）で見つかった specs の欠落
+
+- **スタンドアロンサンドボックスランタイム `srt` が specs に1文字も無かった**（`sandbox-environments.md`）。無設定時に**止まらず起動する**非対称、Linux / WSL2 の必須 deny リストが**セッション後に作られたものを一切カバーしない**ことを収載
+- **サンドボックス未起動の検出2合図**（`/sandbox` が Dependencies タブのみ / `/status` の `Sandbox not running`）と `sandbox.failIfUnavailable` の位置づけ、Linux / WSL2 の**消え残る 0 バイトマスクファイル**を収載
+- **MCP ツール呼び出しの時間制限が3層ある**のに specs は1層しか持っておらず、**そのアイドル既定値が誤っていた**（「5分」一律 → stdio 30 分 / HTTP 系 5 分）。`MCP_TOOL_TIMEOUT` は未収載だった
+- **Claude Approvals を切る順番**（GitHub App を先に止めると必須チェックが残ってマージをブロックする）、分類器の `budget` キー、`Claude Code Review` 行が上限なしで始まりうること
+
+### 断定行検査で訂正した誤り（5 件。**反証はすべて自リポジトリ内で取れた**）
+
+| 箇所 | 誤り | 実際 |
+|:--|:--|:--|
+| `mapping/codex-to-claude.md` ＋ `specs/codex/mcp.md` | `enabled_tools` / `disabled_tools` に「対応なし。Claude はサーバー単位の有効/無効のみ」 | `permissions.deny` / `ask` の `mcp__<server>__<tool>` ルール等でツール単位に絞れる（**口が違うだけ**） |
+| `mapping/codex-to-claude.md` ＋ `specs/codex/mcp.md` | `tool_timeout_sec` に「対応なし。Claude は設定なし（固定タイムアウト）」 | 3層あり粒度も同じ。**直接対応**（既定値だけ 60 秒 vs 約 28 時間と桁違い） |
+| `mapping/codex-to-claude.md` | `/apps` に「Claude にアプリ/コネクタ概念なし」 | claude.ai コネクタがあり `/mcp` が管理する（`specs/claude/mcp.md` に 10 箇所以上） |
+| `mapping/codex-to-claude.md` | `/sandbox-add-read-dir` に「Claude に動的サンドボックスディレクトリ追加なし」 | `/add-dir` があり、**追加先はサンドボックス既定の書き込み可能パスに含まれる** |
+| `mapping/codex-to-claude.md` | `/ps` の代替を `/agents` としていた | 実行中の一覧・停止は **`/tasks`**（`/agents` は定義の管理） |
+
+### 更新ファイル
+
+- `specs/claude/configuration.md` — managed settings エディタのスキーマエラー節、`srt` ランタイム節、サンドボックス未起動の検出節、`MCP_TOOL_TIMEOUT` 収載と `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` の既定値訂正
+- `specs/claude/mcp.md` — 「MCP ツール呼び出しの時間制限」節を新設、v2.1.187 の記述を訂正
+- `specs/claude/skills-and-commands.md` — Claude Approvals の無効化手順と費用上限
+- `specs/codex/mcp.md` — Claude 比較表のツールフィルタリング / タイムアウト行を訂正
+- `mapping/codex-to-claude.md` — 上表の5件
+- `specs/claude/changelog.md` / `specs/codex/changelog.md` — 巡回要約
+
+### 次回以降の TODO
+
+- **未突合 45 件**。残るうち設計に効きそうなのは `agents.md` / `common-workflows.md` / `plugins/*`（7 ページ）/ `agent-sdk/*`（6 ページ）/ `analytics.md` / `costs.md` / `pr-steward-security.md`。**`agentskills.io/skill-creation/*`（5 ページ）は Phase 3.5 と合わせて消化する**
+- **`selfcheck` の「照合されないまま落ちる否定行」は 37 件のうち5件を今回消化した（残り 32 件）。** この行型は機械では判定できないので、毎回数件ずつ反対側 specs を読んで潰す
+- **`claims` の走査対象は `mapping/*.md` のみ**という射程の狭さは未解決（2027-01-01 の申し送り）。今回は `grep -rn` を `specs/ mapping/ docs/ .claude/skills/ templates/ .codex/` に回して補ったが、**生成側スキル（`create-harness` / `sync-harness` / `switch-harness`）専用の検査を足すかどうかは持ち越し**
+
 ## 2027-01-01 — 巡回の自己評価
 
 ### 機能したもの
