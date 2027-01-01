@@ -185,6 +185,18 @@ managed 階層は単一ではなく、上から **server-managed settings → MD
 - **一次サインインキー** `forceLoginOrgUUID` と `forceLoginMethod` の `"claudeai"` / `"console"` は例外扱い。**全クライアントが v2.1.299 以降になるまでは MDM / managed ファイルと server-managed の両方に置く**
 - **マシンの `apiKeyHelper` が効かなくなるケース（v2.1.314+）**: server-managed settings が選択ソースのとき、**マシンの managed ファイル / MDM の `apiKeyHelper` は無効**になる。そのうえで ①マシン側がクラウドプロバイダを有効化しているか、いずれかのソースが Anthropic 以外の API アドレスを設定しており、かつ ②server-managed 側がヘルパーも Anthropic の API アドレスも指定していない、の両方が成り立つと、**保存済み claude.ai ログインを使うセッションでプロンプトが拒否される**。解消にはヘルパーとその API アドレスを有効なままにするか、server-managed に Anthropic の API アドレスを明記するか、マシン側からヘルパーを外す
 
+#### claude.ai の managed settings エディタは「スキーマエラー」を出しても保存してよい（**2027-01-02 巡回で新規収載。本文が全面改稿された箇所**）
+
+claude.ai の managed settings エディタは、保存前に JSON を**公開済みの Claude Code 設定スキーマ**に照合する。このスキーマは**リリースに遅れることがある**ため、`settings-reference` に載っている正規のキー・値や `hooks` のイベント名を書いても `Errors detected in schema. Settings may not work as expected.` が出る。
+
+- **下線が引かれた箇所が、正規の[設定値](https://code.claude.com/docs/en/settings-reference.md#all-settings)または[フックイベント](https://code.claude.com/docs/en/hooks.md#hook-events)であり、かつキーの重複でないなら、`Save with errors` を押してよい**。スキーマ警告は保存をブロックしない
+- 実際の検証は **Claude Code 側がロード時に行う**（不正なキー・値はそこで弾かれる）
+- 関連するエラーメッセージは `errors` ページの一覧にも収載された（**2027-01-02 巡回で追記**）
+
+> **ハーネス運用上の含意**: 新しいキーを配信する手順書に「エディタがエラーを出したら設定が間違っている」と書かないこと。**エディタのスキーマ遅延と本当の設定ミスは、エディタの表示では区別できない**。判断は `settings-reference` の記載と、配信後の `claude doctor` / invalid-settings ダイアログで行う。
+>
+> **2027-01-02 巡回の注記**: この節より前の本文には、保存ボタンのラベルが **`Update with errors` / `Add with errors`**（既存設定の有無で変わる）と書かれていたが、**今回の改稿で `Save with errors` 一本に置き換えられた**。specs にラベルを収載していなかったため訂正は不要だったが、**UI 文言を手順書に引き写しているハーネスは差し替えが要る**。
+
 #### 設定ファイルのホットリロード
 
 Claude Code は設定ファイルを監視し、変更を検知するとセッションを再起動せずに反映する（`permissions`・`hooks`・`apiKeyHelper` 等の資格情報ヘルパーを含む）。対象は user / project / local / managed。検知した設定ファイル変更ごとに [`ConfigChange` フック](https://code.claude.com/docs/en/hooks#configchange)が走る（MDM や claude.ai コンソールから届く managed 設定では走らない。それらはスケジュールに従って実行中セッションへ届く）。
@@ -497,6 +509,39 @@ Claude Code は設定ファイルを監視し、変更を検知するとセッ�
 > **admin-required sandbox（v2.1.285）**: managed settings / `--settings` の `allowUnsandboxedCommands: false`、または managed の `allowManagedDomainsOnly: true` で sandbox が *admin-required* になり、**リポジトリ（project / local）設定のうち sandbox を緩和する方向のキーを無視**する（残るのは deny 系エントリと `autoAllowBashIfSandboxed` のみ）。managed が `allowUnsandboxedCommands: true` を明示している場合、`--settings` の `false` だけでは admin-required にならない。無視の対象はあくまで**リポジトリ由来の sandbox 制御**（と後述ロックの対象パス・ドメイン配下の許可）であり、ロックの及ばない範囲では `Edit` / `WebFetch` などツール自体の許可ルールや `additionalDirectories` は引き続きリポジトリのルールに従う。開発者自身の `~/.claude/settings.json` / `--settings` は managed-only ロックが覆っていない限り有効。さらに admin-required でなくても効くロックがある: **(a)** managed / `--settings` の `network.deniedDomains` または `WebFetch(domain:)` deny → リポジトリの `httpProxyPort` / `socksProxyPort` を無視、**(b)** `network.strictAllowlist`（managed / `--settings` / user）→ プロキシポート・`allowedDomains`・`WebFetch` allow を無視、**(c)** managed / `--settings` の `filesystem.denyRead` / `Read(...)` deny / `credentials.files` → 拒否パス配下の `allowRead` / `allowWrite` / `Edit(...)` allow / `additionalDirectories` を無視。なお `sandbox.network.httpProxyPort` / `socksProxyPort` でローカルプロキシへ委譲するとポート適用後は `allowedDomains` / `deniedDomains` / `strictAllowlist` / 承認プロンプト / local-address チェックが**全停止**する（ポートを設定できるファイルには段階規則あり: `allowManagedDomainsOnly` 時は managed のみ → admin-required / ネットワークロック時は managed・`--settings`・user → それ以外は任意。v2.1.285 以前は任意のファイル可）。また `Bash(dangerouslyDisableSandbox:true)` の **ask ルール**でサンドボックス外再試行をプロンプト化でき、これは auto / `bypassPermissions` モードでも出てマッチする allow ルールより優先される。
 
 > **auto モードのコマンド単位許可ドメイン（v2.1.271+、2026-11-12 巡回で収載）**: auto モード＋サンドボックス有効時、Bash / PowerShell / Monitor コマンドは「そのコマンド限定のホストリスト」を宣言でき、分類器がコマンドとホストを一括審査する（設定ファイルにもセッション許可にも残らない）。ホストを宣言したコマンドは必ず分類器行きになる。ask ルールがあればプロンプトにホストが併記され 1 回の承認で済む。`deniedDomains` は依然ブロックされ、`strictAllowlist` / `allowManagedDomainsOnly` 有効時はコマンド単位リスト自体が拒否される。適用中は未宣言ホストへの接続をプロンプトなしで拒否し、ホスト名をコマンド結果に返す。
+
+#### サンドボックスが「黙って起動していない」ことの検出（**2027-01-02 巡回で新規収載**。`sandbox-troubleshooting` ページ）
+
+> **Bash サンドボックスを有効にしていても、起動に失敗していればシェルコマンドはサンドボックス外で走る。** 検出の合図は2つ——**`/sandbox` が Dependencies タブしか表示しない**、または **`/status` が `Sandbox not running` を挙げる**。どちらも「Bash サンドボックスの起動に失敗し、Claude のシェルコマンドが非サンドボックスで走りうる」ことを意味する（公式の表現）。原因を直して Claude Code を再起動するまで、保護は効いていない。
+>
+> **ハーネス側の担保は [`sandbox.failIfUnavailable`](#)**（起動不可時にエラー終了）。**これを設定していない無人セッションは、サンドボックスが落ちたまま完走しうる**ので、サンドボックスを前提にした権限設計では必ず併設すること。
+
+**Linux / WSL2: 消え残る 0 バイトのマスクファイル**（同ページ）。サンドボックス化コマンドの実行中、**まだファイルが存在しない deny パス**には 0 バイトの読み取り専用プレースホルダが見えることがある。**バックグラウンドのサンドボックスコマンドが走っている最中にセッションをバックグラウンドへ送る**等で消え残ると、**同名のファイル / フォルダの作成が、後のセッションでも失敗し続ける**。対処は起点フォルダで `claude doctor` を実行し、`errors` ページの "Stale sandbox mask files left by a killed session" の手順で削除する。
+
+#### スタンドアロンサンドボックスランタイム `srt`（**2027-01-02 巡回で新規収載**。`sandbox-environments` ページ。**これまで specs に 1 文字も無かった**）
+
+`@anthropic-ai/sandbox-runtime`（コマンド名 `srt`）は、Claude Code 自体を外側からサンドボックスに入れて起動する別パッケージ。`srt claude` で起動し、**単体の MCP サーバーやヘルパープロセスの隔離にも同じコマンドが使える**。組み込みサンドボックスとは設定ファイルが別で、`~/.srt-settings.json` または `--settings` で渡す（スキーマはパッケージの [README](https://github.com/anthropics/sandbox-runtime)）。
+
+- **依存パッケージ**: Linux / WSL2 は組み込みサンドボックスと同じ `bubblewrap` / `socat` に加えて **`ripgrep` が要る**（Claude Code は同梱しているが、**ランタイムは PATH から解決する**ためディストリのパッケージマネージャで別途入れる）。macOS は追加不要（Seatbelt を使う）
+- **最低限 write を許可すべきパス**: プロジェクトディレクトリ／`~/.claude` と `~/.claude.json`／Claude Code のランタイムファイル置き場（`CLAUDE_CODE_TMPDIR` 未設定なら Linux・WSL2 は `/tmp`、macOS は `/private/tmp`。**macOS の `/tmp` は symlink で、Seatbelt は解決後のパスを見る**）
+- **最低限 allow すべきドメイン**: `api.anthropic.com`（**サードパーティプロバイダ利用時も残すこと** — WebFetch のドメイン安全性チェックが既定でここを呼ぶ。`skipWebFetchPreflight: true` なら不要）／`claude.ai` と `platform.claude.com`（OAuth サインインとトークン更新）
+- **Linux / WSL2 では write grant は「既に存在するパス」にしか効かない**。新規環境では初回起動前に `mkdir -p ~/.claude` と `~/.claude.json` の作成が要る
+- **ランタイム自体は、write を許可したどのパスの外側のプレフィックスに入れる**（`npm install -g`）
+
+**設定なしでも無設定では止まらない（ハーネス設計上の要注意点）**
+
+- `~/.srt-settings.json` が**存在せず** `--settings` も渡さない場合、**ランタイムは止まらずに起動する**。ネットワークは遮断され、書き込みは `/tmp/claude`・`~/.npm/_logs`・`~/.claude/debug` 等の組み込みパスに限定される。**公式が「きれいに起動したことを、設定が読まれた証拠と取るな」と明記している**
+- 設定ファイルが**存在するが空・読めない・不正**な場合は**起動を拒否**する（`--settings` で渡したファイルが存在しない場合も拒否）
+
+**設定なしで必ず拒否される書き込み（`denyWrite` > `allowWrite`）**
+
+プロジェクトルートの `.git/hooks`、`.mcp.json`、`.claude/commands`、`.claude/agents`、シェル起動ファイル、および **`.git/config`（`filesystem.allowGitConfig: true` を設定しない限り）**。
+
+> **【最重要・プラットフォーム差】Linux / WSL2 の必須 deny リストは起動時に1回だけ構築される**: プロジェクトルートはカバーし、その時点で存在するネストしたコピーは**ベストエフォートの浅いスキャン**（正確な意味論は README の `mandatoryDenySearchDepth` 節）でカバーするが、**セッションが後から作ったものは一切カバーしない**（`git init` / `git clone` / スキャフォールディング）。**macOS は書き込み時に判定する**ため、セッション中に作られたネストしたファイル・リポジトリもカバーされる。
+>
+> **＝ Linux / WSL2 で無人実行するハーネスは、セッション中に新しいリポジトリを作ると、その `.git/hooks` や `.claude/` が書き込み可能になりうる。** 公式も「無人実行の後は、書き込み可能に残したパスと、**Linux / WSL2 ではセッションが作ったもの**を確認せよ」としている。
+>
+> あわせて、**Claude Code が設定を読む他のパスも `denyWrite` で塞ぐこと**（公式明記）。サンドボックス内セッションがそれらを書ければ、**次回の非サンドボックス起動で走るフック・権限ルール・MCP サーバーを永続化できる**。
 
 #### サンドボックス実挙動の注意点（2026-11-12 巡回で反映）
 
@@ -911,7 +956,8 @@ Claude が自動的にセッション間の学習を蓄積する仕組み。v2.1
 | `API_FORCE_IDLE_TIMEOUT` | `0` で Vertex / Foundry のストリームアイドルタイムアウト（デフォルト5分）をオプトアウト（v2.1.169） |
 | `CLAUDE_CLIENT_PRESENCE_FILE` | マーカーファイルを指定し、マシン在席中のモバイルプッシュ通知を抑制（v2.1.181） |
 | `CLAUDE_CODE_MAX_RETRIES` | リトライ回数上限。v2.1.186 で上限 15 にキャップ（無人セッションは `CLAUDE_CODE_RETRY_WATCHDOG` を使用）。v2.1.199 の `CLAUDE_CODE_RETRY_WATCHDOG` 有効時はキャップ解除・非キャパシティ系一時エラーのデフォルトリトライ 300 回 |
-| `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` | リモート MCP ツール呼び出しの無応答タイムアウト（デフォルト5分で中断）のオーバーライド（v2.1.187） |
+| `MCP_TOOL_TIMEOUT` | **2027-01-02 巡回で新規収載**。MCP ツール呼び出し全体の上限（ミリ秒、サーバー横断）。**未設定時は約 28 時間**。サーバー設定エントリの `timeout`（1000 以上）に上書きされる |
+| `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` | MCP ツール呼び出しの無応答（無進捗）タイムアウトのオーバーライド（v2.1.187。**`0` で無制限**）。**2027-01-02 巡回で訂正: 既定は「5分」一律ではなく、stdio サーバーは 30 分 / HTTP・SSE・WebSocket・claude.ai コネクタは 5 分**（IDE / SDK のインプロセスサーバーはアイドル上限なし）。詳細は [mcp.md](mcp.md)「MCP ツール呼び出しの時間制限」 |
 | `CLAUDE_CODE_OVERLOADED_RETRY_BASE_DELAY_MS` | overloaded（529）リクエストのリトライ時バックオフの基準遅延を延長（v2.1.292） |
 | `CLAUDE_CODE_OVERLOADED_RETRY_MAX_DELAY_MS` | overloaded（529）リクエストのリトライ時バックオフの最大遅延を延長（v2.1.296。2026-10-26 巡回で env-vars ページへの収載を確認） |
 | `CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS` | `CLAUDE_CODE_RETRY_WATCHDOG` 有効時に各 API リクエストが 429 / 529 を待ち続ける時間の上限（ミリ秒、例 `1800000`=30分）。超過後の同種エラーでリクエストを終了。未設定時は無制限（v2.1.295） |

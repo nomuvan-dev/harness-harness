@@ -556,6 +556,14 @@ MCPサーバーが公開するプロンプトは `/mcp__<server>__<prompt>` 形�
 - **ポリシーファイルを置くと、その配下のファイルだけを変更する PR では自動 Code Review が止まる**（enforced でも observe でも）。自動レビューを維持するには**ルールの `advisory` に `claude/code_review` を列挙する**。**既存の自動レビュー運用があるリポジトリに approvals.yml を足すと、黙ってレビューが止まる**ので要注意
 - ポリシーファイルをデフォルトブランチにマージできる人は誰でも Approvals を有効化できる。組織 Owner は組織全体で無効化でき、その場合はポリシーをマージしてもオフのまま
 
+> **【2027-01-02 巡回で新規収載。`approvals-setup` ページを突合。無効化の「順番」を間違えるとマージが止まる】**
+>
+> **Approvals を切るときは順番が決まっている。GitHub App の停止・アンインストール・組織のリンク解除を先にやってはいけない** — 必須チェックの **Claude Approvals** が残ったままになり、**マージをブロックする**。さらに GitHub は、オープン中の PR に残った Claude の approving review を**数え続けうる**。公式の順番は ①GitHub 側で **Dismiss stale pull request approvals when new commits are pushed** を有効化 → ②各ブランチ保護ルール / ruleset の必須チェックから **Claude Approvals** を外す → ③Approvals をオフにする → ④Claude が承認済みのオープン PR で、その review を dismiss する。
+>
+> **オンのままブロックだけ止めたい場合**: デフォルトブランチ以外での必須化を先に解除し、リポジトリ内の**全ポリシーファイルを `mode: observe`** にする。組織ポリシーがあるなら、その config リポジトリで**全組織ルールの `paths` に `"!org:<repository>/**"` を追加**して当該リポジトリを除外する。**チェックは通常ブロックしなくなるが、分類器は走り続け課金も続く**。
+>
+> **費用面の補足**: カスタム分類器は実行ごとに課金され、**1 回分の上限は分類器側の `budget` キー**で絞る。組織の支出上限は **Organization settings > Usage**（要 Owner）で、`Claude Code Review` 行と Approvals 行に別々に設定する。**`Claude Code Review` 行は上限なしで始まりうる**（ダッシュ表示なら、ポリシー起点の最初の課金レビューで月次上限が自動設定される。Approvals より前から Code Review を使っていた場合は、自分で設定するまで上限なし）。**Code Review が上限に達すると、Claude のレビューを要するチェックが通らなくなる**。
+
 ## 3. スケジュールタスク
 
 公式ドキュメント: https://code.claude.com/docs/en/scheduled-tasks / https://code.claude.com/docs/en/web-scheduled-tasks

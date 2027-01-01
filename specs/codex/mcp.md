@@ -214,8 +214,8 @@ Claude Code から Codex を呼びたいだけなら、公式プラグイン [op
 | **設定スコープ** | グローバル + プロジェクトレベル（`.codex/config.toml`）。IDE と CLI で設定共有 | グローバル設定のみ（`~/.claude/`）。プロジェクトレベルは `.mcp.json` で別管理 |
 | **トランスポート** | STDIO + Streamable HTTP | STDIO + SSE（Server-Sent Events） |
 | **認証** | Bearer トークン（環境変数）+ OAuth（`codex mcp login`） | 環境変数による API キー設定が主 |
-| **ツールフィルタリング** | `enabled_tools` / `disabled_tools` で制御可能 | サーバー単位での有効/無効のみ |
-| **タイムアウト設定** | `startup_timeout_sec` / `tool_timeout_sec` で個別設定 | 設定なし（固定タイムアウト） |
+| **ツールフィルタリング** | `enabled_tools` / `disabled_tools` で制御可能（サーバー設定エントリ内） | **ツール単位で制御可能だが口が違う**（**2027-01-02 巡回で訂正。従来「サーバー単位での有効/無効のみ」としていたのは誤り**）: `permissions.deny` / `ask` の `mcp__<server>__<tool>` ルール、`--allowedTools` / `--disallowedTools`、サブエージェントの `tools` / `disallowedTools`。v2.1.352+ は `mcp__<server>__<tool>(param:value)` でパラメータ単位まで絞れる |
+| **タイムアウト設定** | `startup_timeout_sec` / `tool_timeout_sec` で個別設定（既定 60 秒） | **3層ある**（**2027-01-02 巡回で訂正。従来「設定なし（固定タイムアウト）」としていたのは誤り**）: サーバーエントリの `timeout`（ミリ秒、1000 以上。進捗報告中でも打ち切る）／ `MCP_TOOL_TIMEOUT`（サーバー横断。**未設定なら約 28 時間**）／ `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`（アイドル。既定 stdio 30 分・HTTP 系 5 分、`0` で無制限）。起動側は `MCP_TIMEOUT` |
 | **CLI 管理** | `codex mcp add/remove/list/get` コマンド | 手動で JSON 編集、または `claude mcp add` |
 | **サーバーモード** | `codex mcp-server` は 0.149.1 で**非推奨**。後継は `codex app-server`（JSON-RPC 2.0） | 非対応。Codex 側から Claude Code に入るには公式プラグイン [codex-plugin-cc](https://github.com/openai/codex-plugin-cc) を使う |
 | **必須指定** | `required = true` でサーバー起動失敗時に CLI も失敗させる設定が可能 | 非対応 |
